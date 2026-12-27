@@ -1,0 +1,5 @@
+Vendored from npm, unmodified except for removed sourceMappingURL comments.
+
+@xterm/xterm 6.0.0
+@xterm/addon-fit 0.11.0
+@xterm/addon-webgl 0.19.0

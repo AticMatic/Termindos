@@ -1,0 +1,32 @@
+import { api, ask, duration, h, prefs, report, setPref } from "./ui.js";
+
+export const WALLPAPERS = [["dusk", "Dusk"], ["glacier", "Glacier"], ["night", "Night"]];
+
+export function openSettings(win, me, signOut) {
+  const choice = (key, options) => h("div", { class: "choices", role: "radiogroup", "aria-label": key },
+    options.map(([value, label, art]) => h("label", { class: art ? "swatch" : null },
+      h("input", { type: "radio", name: `${win.uid}-${key}`, value, checked: prefs[key] === value, onchange: () => setPref(key, value) }),
+      art && h("img", { src: art, alt: "" }), label)));
+  const row = (label, control) => h("div", { class: "row" }, h("span", {}, label), control);
+  const size = h("output", {}, `${prefs.fontSize} px`);
+  const about = h("dl", {}, h("dt", {}, "Termindos"), h("dd", {}, me.version), h("dt", {}, "Signed in as"), h("dd", {}, `${me.user}@${me.host}`));
+
+  win.body.classList.add("settings-body");
+  win.body.append(
+    h("h2", {}, "Appearance"),
+    row("Layout", choice("layout", [["dock", "Dock"], ["taskbar", "Taskbar"]])),
+    row("Theme", choice("theme", [["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]])),
+    row("Wallpaper", choice("wallpaper", WALLPAPERS.map(([id, label]) => [id, label, `/wallpapers/${id}.svg`]))),
+    row("Terminal text size", h("span", { class: "range" }, h("input", { type: "range", min: 10, max: 24, value: prefs.fontSize, "aria-label": "Terminal text size", oninput: (e) => { setPref("fontSize", Number(e.target.value)); size.textContent = `${prefs.fontSize} px`; } }), size)),
+    h("h2", {}, "Security"),
+    h("p", {}, "To change the password or two-factor secret, run ", h("code", {}, "termindos setup"), " in a terminal. It signs out every device."),
+    row("Sign out on every device", h("button", { type: "button", onclick: async () => {
+      const { button } = await ask({ title: "Sign out everywhere?", text: "Open terminals keep running on the server.", buttons: [["ok", "Sign out"]] });
+      if (button) signOut(true);
+    } }, "Sign out everywhere")),
+    h("h2", {}, "About"), about);
+
+  api("GET", "/api/sys").then((s) => {
+    for (const [k, v] of [["System", s.os], ["Kernel", s.kernel], ["Processors", String(s.cores)], ["Uptime", duration(s.uptime)]]) about.append(h("dt", {}, k), h("dd", {}, v));
+  }, (err) => { if (err.status !== 501) report(err); });
+}

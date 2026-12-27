@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-layout="dock">
+<head>
+<meta charset="utf-8">
+<title>Termindos</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="description" content="Your server as a desktop.">
+<meta name="theme-color" content="#1c1b29">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/app.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/app-192.png">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<div id="wall"></div>
+
+<div id="desktop" hidden>
+  <header id="menubar">
+    <button id="logo" class="bar-btn" aria-label="Termindos menu"><img src="/icons/mark.svg" alt="" width="16" height="16"></button>
+    <strong id="active-app">Desktop</strong>
+    <span class="grow"></span>
+    <span id="link-state" role="status"></span>
+    <span id="host"></span>
+    <time id="clock"></time>
+  </header>
+  <main id="workspace"><div id="shortcuts"></div><div id="snap-hint" hidden></div></main>
+  <nav id="dock" aria-label="Apps"></nav>
+</div>
+
+<div id="lock">
+  <div class="lock-clock"><time id="lock-time"></time><span id="lock-date"></span></div>
+  <form id="login" hidden>
+    <img src="/icons/app.svg" alt="" width="64" height="64">
+    <input type="text" name="username" value="termindos" autocomplete="username" hidden>
+    <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+    <label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
+    <button class="primary">Unlock</button>
+    <p id="login-error" role="alert"></p>
+  </form>
+  <div id="offline" hidden><p>Can’t reach your server.</p><button id="retry" class="primary">Try again</button></div>
+</div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript>Termindos needs JavaScript.</noscript>
+</body>
+</html>

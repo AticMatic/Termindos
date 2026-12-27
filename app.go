@@ -1,0 +1,199 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"os"
+	"os/user"
+	"path"
+	"strings"
+	"time"
+)
+
+//go:embed web
+var webFS embed.FS
+
+type app struct {
+	auth  *auth
+	terms *terminals
+	user  *user.User
+}
+
+func newApp(dir string, me *user.User, secure, proxied bool) *app {
+	a := &app{auth: newAuth(dir, secure, proxied), terms: newTerminals(me.HomeDir), user: me}
+	go a.auth.watchCredentials(2 * time.Second)
+	return a
+}
+
+func (a *app) handler() http.Handler {
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/me", a.me)
+	api.HandleFunc("GET /api/sys", sysHandler)
+	api.HandleFunc("POST /api/sys/kill", killHandler)
+	api.HandleFunc("GET /api/term", a.terms.list)
+	api.HandleFunc("POST /api/term", a.terms.create)
+	api.HandleFunc("DELETE /api/term/{id}", a.terms.remove)
+	api.HandleFunc("GET /api/term/{id}/ws", a.terms.attach)
+	files{home: a.user.HomeDir}.routes(api)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/login", a.auth.login)
+	mux.HandleFunc("POST /api/logout", a.auth.logout)
+	mux.Handle("/api/", a.auth.require(api))
+	mux.Handle("/", staticHandler())
+
+	return a.headers(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func (a *app) me(w http.ResponseWriter, r *http.Request) {
+	host, _ := os.Hostname()
+	writeJSON(w, map[string]string{"user": a.user.Username, "home": a.user.HomeDir, "host": host, "version": version})
+}
+
+func (a *app) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		// xterm.js writes <style> elements, hence 'unsafe-inline' for styles only.
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+			"img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; "+
+			"form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if a.auth.secure {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type asset struct {
+	raw, gz []byte
+	ctype   string
+}
+
+// staticHandler serves the embedded UI from memory, compressed once at startup.
+func staticHandler() http.Handler {
+	assets := map[string]asset{}
+	sum := sha256.New()
+	var names []string
+	mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
+	mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	err := fs.WalkDir(webFS, "web", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := webFS.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		name := strings.TrimPrefix(p, "web")
+		sum.Write([]byte(name))
+		sum.Write(b)
+		ctype := mime.TypeByExtension(path.Ext(p))
+		if ctype == "" {
+			ctype = "text/plain; charset=utf-8"
+		} else {
+			names = append(names, name)
+		}
+		assets[name] = asset{raw: b, ctype: ctype}
+		return nil
+	})
+	if err != nil {
+		panic(err) // embedded files are fixed at build time
+	}
+	build := hex.EncodeToString(sum.Sum(nil))[:16]
+
+	// A new build changes sw.js, which is what makes browsers update the installed app.
+	list, _ := json.Marshal(names)
+	sw := assets["/sw.js"]
+	sw.raw = append([]byte("const BUILD = \""+build+"\", ASSETS = "+string(list)+";\n"), sw.raw...)
+	assets["/sw.js"] = sw
+	assets["/"] = assets["/index.html"]
+
+	for name, a := range assets {
+		var buf bytes.Buffer
+		z, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		z.Write(a.raw)
+		z.Close()
+		if buf.Len() < len(a.raw)*9/10 {
+			a.gz = buf.Bytes()
+			assets[name] = a
+		}
+	}
+
+	etag := `"` + build + `"`
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a, ok := assets[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", a.ctype)
+		h.Set("Cache-Control", "no-cache")
+		h.Set("ETag", etag)
+		h.Set("Vary", "Accept-Encoding")
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		body := a.raw
+		if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			h.Set("Content-Encoding", "gzip")
+			body = a.gz
+		}
+		w.Write(body)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Debug("write response", "error", err)
+	}
+}
+
+func httpError(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {
+		httpError(w, http.StatusBadRequest, "Bad request")
+		return false
+	}
+	return true
+}
+
+// fail maps a filesystem or process error to a status the UI can act on.
+func fail(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, errBadPath):
+		code = http.StatusBadRequest
+	case errors.Is(err, fs.ErrNotExist):
+		code = http.StatusNotFound
+	case errors.Is(err, fs.ErrPermission):
+		code = http.StatusForbidden
+	case errors.Is(err, fs.ErrExist), errors.Is(err, errChanged):
+		code = http.StatusConflict
+	}
+	httpError(w, code, err.Error())
+}

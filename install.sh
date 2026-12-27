@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Installs or updates Termindos on a systemd Linux server.
+set -euo pipefail
+
+REPO=AticMatic/Termindos
+BIN=/usr/local/bin/termindos
+UNITS=/etc/systemd/system
+
+usage() {
+  cat <<'USAGE'
+Usage: sudo bash install.sh [options]
+
+  --domain NAME     serve HTTPS on port 443 for NAME (its DNS must point here)
+  --behind-proxy    you run an HTTPS reverse proxy on this machine
+  --user NAME       whose desktop this is (default: the user running sudo)
+  --port PORT       local port without --domain (default: 7820)
+  --binary FILE     install this binary instead of downloading a release
+  --uninstall       remove the program and service, keep the user's settings
+USAGE
+}
+
+die() { echo "install: $*" >&2; exit 1; }
+
+domain="" proxy="" user="" port="" binary="" uninstall=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --domain | --user | --port | --binary)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      printf -v "${1#--}" '%s' "$2"
+      shift 2 ;;
+    --behind-proxy) proxy=1; shift ;;
+    --uninstall) uninstall=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+user_given=$user
+user=${user:-${SUDO_USER:-}}
+
+[ "$(id -u)" = 0 ] || die "run this with sudo"
+command -v systemctl >/dev/null || die "systemd is required"
+
+if [ -n "$uninstall" ]; then
+  systemctl disable --now termindos.socket termindos.service 2>/dev/null || true
+  rm -f "$UNITS/termindos.socket" "$UNITS/termindos.service" "$BIN"
+  systemctl daemon-reload
+  echo "Removed. Settings are still in ~/.config/termindos of the user who ran it."
+  exit 0
+fi
+
+# Without a mode option, an existing install keeps its address and only updates.
+old_user="" update=""
+if [ -f "$UNITS/termindos.service" ] && [ -z "$domain$proxy$port" ]; then
+  update=1
+  old_user=$(sed -n 's/^User=//p' "$UNITS/termindos.service")
+  if [ -n "$user_given" ] && [ "$user" != "$old_user" ]; then
+    die "to change the user, also give --domain, --behind-proxy or --port"
+  fi
+  user=$old_user
+fi
+port=${port:-7820}
+
+# These values are written into unit files, so accept only what belongs there.
+[[ -z "$domain" || "$domain" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "that is not a domain name: $domain"
+[[ "$port" =~ ^[0-9]{1,5}$ ]] || die "that is not a port: $port"
+[ -z "$domain" ] || [ -z "$proxy" ] || die "use either --domain or --behind-proxy"
+[ -n "$user" ] || die "add --user NAME"
+[[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || die "unsupported user name: $user"
+uid=$(id -u "$user") || die "no such user: $user"
+[ "$uid" != 0 ] || die "root can't be the desktop user; create a normal user with sudo rights"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if [ -z "$binary" ]; then
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) die "no release for $(uname -m); build from source and use --binary" ;;
+  esac
+  base="https://github.com/$REPO/releases/latest/download"
+  echo "Downloading termindos-linux-$arch"
+  curl -fsSL --proto '=https' -o "$tmp/termindos-linux-$arch" "$base/termindos-linux-$arch"
+  curl -fsSL --proto '=https' -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
+  (cd "$tmp" && sha256sum --check --strict --ignore-missing SHA256SUMS) || die "checksum mismatch, nothing was installed"
+  binary="$tmp/termindos-linux-$arch"
+fi
+install -m 0755 "$binary" "$BIN.new"
+mv -f "$BIN.new" "$BIN" # atomic, and safe while the old version runs
+
+if ! sudo -u "$user" -H sh -c 'test -s "$HOME/.config/termindos/auth.json"'; then
+  echo "Create the sign-in for $user:"
+  # shellcheck disable=SC2024 # root opening the terminal here is fine
+  sudo -u "$user" -H "$BIN" setup </dev/tty
+fi
+
+if [ -n "$update" ]; then
+  systemctl restart termindos.service
+  sleep 1
+  systemctl is-active --quiet termindos.service || { journalctl -u termindos -n 20 --no-pager >&2; die "the service did not start"; }
+  echo "Termindos is updated. Its address and options are unchanged."
+  exit 0
+fi
+
+listen="127.0.0.1:$port" flags=""
+if [ -n "$domain" ]; then listen=443 flags="-domain $domain"; fi
+if [ -n "$proxy" ]; then flags="-behind-proxy"; fi
+
+cat >"$UNITS/termindos.socket" <<EOF
+[Unit]
+Description=Termindos socket
+
+[Socket]
+ListenStream=$listen
+NoDelay=true
+
+[Install]
+WantedBy=sockets.target
+EOF
+
+# No sandboxing options on purpose: this service hands its user a full shell,
+# and settings such as NoNewPrivileges would break sudo in it.
+cat >"$UNITS/termindos.service" <<EOF
+[Unit]
+Description=Termindos web desktop
+Documentation=https://github.com/$REPO
+Requires=termindos.socket
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$user
+WorkingDirectory=~
+ExecStart=$BIN serve $flags
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --quiet termindos.socket termindos.service
+systemctl stop termindos.service termindos.socket # free the old address before binding the new one
+systemctl start termindos.socket termindos.service
+sleep 1
+systemctl is-active --quiet termindos.service || { journalctl -u termindos -n 20 --no-pager >&2; die "the service did not start"; }
+
+echo
+if [ -n "$domain" ]; then
+  echo "Termindos is ready at https://$domain (allow port 443 in your firewall)."
+elif [ -n "$proxy" ]; then
+  echo "Termindos is ready for your proxy at http://127.0.0.1:$port."
+else
+  echo "Termindos is ready. From your own computer, open a tunnel:"
+  echo "  ssh -N -L $port:127.0.0.1:$port $user@YOUR-SERVER"
+  echo "then visit http://localhost:$port"
+fi

@@ -1,0 +1,75 @@
+# Termindos
+
+**Your Linux server as a desktop, in a browser tab.**
+
+Termindos gives an Ubuntu VPS (or any systemd Linux machine) windows, a dock, a file manager, an editor, a system monitor and real terminals. It is one small Go binary with no database, no container and no runtime dependencies, and it installs as an app (PWA) on computers and phones.
+
+![Termindos with Files, System Monitor and Terminal open](docs/screenshot.jpg)
+
+<sub>Demo data.</sub>
+
+## What you get
+
+- **Terminals that survive.** Close the laptop, lose Wi-Fi or lock the screen: your shell keeps running and reattaches with its history.
+- **A real window manager.** Drag, resize, snap, minimize; your layout returns after a reload. Choose a dock or a taskbar, light or dark.
+- **Files.** Browse, upload by dropping, download, rename, copy, move. Deleting goes to the standard Linux Trash.
+- **Editor.** Saves atomically, keeps permissions and line endings, and warns when a file changed underneath you.
+- **System Monitor.** CPU, memory, network, disk and processes, live.
+
+Termindos draws its own desktop. It does not stream graphical Linux programs such as Firefox or LibreOffice.
+
+## Install
+
+You need a systemd Linux server (amd64 or arm64), a normal user with sudo rights, and an authenticator app.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/AticMatic/Termindos/main/install.sh
+```
+
+Then pick one way to reach it:
+
+| You have | Run | Open |
+|---|---|---|
+| A domain pointing at the server | `sudo bash install.sh --domain desk.example.com` | `https://desk.example.com` |
+| Only SSH | `sudo bash install.sh` | `http://localhost:7820` through the SSH tunnel it prints |
+| Your own HTTPS proxy on the server | `sudo bash install.sh --behind-proxy` | your proxy's address |
+
+The installer asks for a password and shows a QR code for the two-factor secret. Certificates come from Let's Encrypt automatically; using `--domain` accepts its terms of service.
+
+To update, download `install.sh` again and run `sudo bash install.sh`; your address and options are kept. Updating restarts the service, which ends open terminals. To remove it, run `sudo bash install.sh --uninstall`.
+
+A proxy must pass the original `Host`, append the client to `X-Forwarded-For`, and allow WebSockets. Caddy does all three:
+
+```
+desk.example.com {
+    reverse_proxy 127.0.0.1:7820
+}
+```
+
+## Everyday use
+
+| Shortcut (Ctrl+Alt+…) | Does |
+|---|---|
+| T | New terminal |
+| Space | All apps |
+| ← → ↑ ↓ | Snap left, snap right, maximize, restore |
+| ` | Next window |
+| M, W, L | Minimize, close, lock |
+
+- **Change the password or lost your phone?** Run `termindos setup` on the server. Every device is signed out.
+- **Editing root's files?** Use `sudo` in a terminal. Termindos has exactly your user's permissions.
+- **Something wrong?** `journalctl -u termindos`
+
+## Security
+
+Signing in gives a shell, so treat this like SSH. Termindos needs a password *and* a one-time code, limits guessing, refuses to run as root, and refuses to serve plain HTTP to a network. For the smallest attack surface, use the SSH tunnel. Details, limits and how to report a problem: [SECURITY.md](SECURITY.md).
+
+## Develop
+
+Go 1.26.12 or newer (older 1.21+ installs fetch it automatically); no Node and no build step for the frontend.
+
+```bash
+go build -o termindos . && ./termindos setup && ./termindos serve
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [MIT](LICENSE).
