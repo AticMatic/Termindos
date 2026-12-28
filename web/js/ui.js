@@ -19,6 +19,8 @@ const GLYPHS = {
   upload: "M8 11V3M5 6l3-3 3 3M3 13h10", close: "m4.500 4.500 7 7M11.500 4.500l-7 7", min: "M4 8h8", max: "M4.500 4.500h7v7h-7z",
   apps: "M3.500 3.500h.01M8 3.500h.01M12.500 3.500h.01M3.500 8h.01M8 8h.01M12.500 8h.01M3.500 12.500h.01M8 12.500h.01M12.500 12.500h.01",
   home: "M3 7.500 8 3l5 4.500V13H3z", disk: "M3 4h10v8H3zM5 9.500h3", trash: "M3 5h10M6 5V3h4v2M4.500 5l.5 8h6l.5-8", folder: "M2.500 4h4l1.500 1.500h5.500V12.500h-11z",
+  branch: "M5 6v4M5 6a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M5 13a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M11 6a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M11 6c0 3-6 1.500-6 4",
+  undo: "M6 3 3 6l3 3M3 6h6.500a3.500 3.500 0 0 1 0 7H6", terminal: "m3.500 4.500 3.500 3.500-3.500 3.500M8.500 12h4", pin: "M6 2.500h4M6.500 2.500v4L4.500 9h7l-2-2.500v-4M8 9v4.500",
   lock: "M4 7.500h8V13H4zM5.500 7.500V5a2.500 2.500 0 0 1 5 0v2.500", gear: "M8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M8 2v2M8 12v2M2 8h2M12 8h2M3.800 3.800l1.400 1.400M10.800 10.800l1.400 1.400M12.200 3.800l-1.400 1.400M5.200 10.800l-1.400 1.400",
 };
 
@@ -95,7 +97,7 @@ export function duration(s) {
 // --- preferences ----------------------------------------------------------
 
 export const prefs = {
-  layout: "dock", theme: "auto", wallpaper: "dusk", fontSize: 14, fileView: "grid", showHidden: false,
+  layout: "dock", theme: "auto", wallpaper: "dusk", fontSize: 14, fileView: "grid", showHidden: false, pins: [], links: {},
   ...load("termindos.prefs", {}),
 };
 

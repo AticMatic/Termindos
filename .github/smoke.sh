@@ -22,6 +22,9 @@ PY
   curl -fsS -c "$jar" -d "{\"password\":\"smoke test passphrase\",\"code\":\"$code\"}" "$url/api/login"
   curl -fsS -b "$jar" "$url/api/me" | grep -q "\"user\":\"$me\""
   curl -fsS -b "$jar" "$url/api/sys" | grep -q '"procs":\[{'
+  curl -fsS -b "$jar" "$url/api/places" | grep -q '"path":"/","name":"/","total":'
+  sudo -u "$me" -H git init -q "$(mktemp -d -p "$(getent passwd "$me" | cut -d: -f6)")"
+  curl -fsS -b "$jar" "$url/api/git/repos" | grep -q '"branch":'
   curl -fsS -b "$jar" -d '{}' "$url/api/term" | grep -q '"id"'
 
   [ "$(ps -o user= -C termindos)" = "$me" ]

@@ -1,3 +1,4 @@
+import { linkEditor } from "./links.js";
 import { api, ask, duration, h, prefs, report, setPref } from "./ui.js";
 
 export const WALLPAPERS = [["dusk", "Dusk"], ["glacier", "Glacier"], ["night", "Night"]];
@@ -18,6 +19,9 @@ export function openSettings(win, me, signOut) {
     row("Theme", choice("theme", [["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]])),
     row("Wallpaper", choice("wallpaper", WALLPAPERS.map(([id, label]) => [id, label, `/wallpapers/${id}.svg`]))),
     row("Terminal text size", h("span", { class: "range" }, h("input", { type: "range", min: 10, max: 24, value: prefs.fontSize, "aria-label": "Terminal text size", oninput: (e) => { setPref("fontSize", Number(e.target.value)); size.textContent = `${prefs.fontSize} px`; } }), size)),
+    h("h2", {}, "Control panels and links"),
+    h("p", {}, "Panels found on this server and links you add get an icon on the desktop. If a panel doesn’t open, correct its address here. These settings are kept in this browser."),
+    linkEditor(),
     h("h2", {}, "Security"),
     h("p", {}, "To change the password or two-factor secret, run ", h("code", {}, "termindos setup"), " in a terminal. It signs out every device."),
     row("Sign out on every device", h("button", { type: "button", onclick: async () => {

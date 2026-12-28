@@ -60,9 +60,28 @@ export function openFiles(win, args, home) {
   const upBtn = iconButton("up", "Parent folder", () => go(dirname(args.path)));
   const viewBtn = iconButton("list", "Switch between grid and list", () => setPref("fileView", prefs.fileView === "grid" ? "list" : "grid"));
   const addBtn = iconButton("plus", "New", (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, newItems()); });
-  const place = (path, label, g) => h("button", { type: "button", data: { path }, onclick: () => go(path) }, glyph(g), label);
-  const places = h("nav", { class: "places", "aria-label": "Places" },
-    place(home, "Home", "home"), place("/", "Computer", "disk"), place("/etc", "etc", "folder"), place("/var/log", "Logs", "folder"), place(TRASH, "Trash", "trash"));
+  const places = h("nav", { class: "places", "aria-label": "Places" });
+  let found = { folders: [], drives: [] };
+  function drawPlaces() {
+    const place = (path, label, g, extra) => h("button", { type: "button", data: { path }, title: path === TRASH ? label : path, onclick: () => go(path),
+      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); if (path !== TRASH) menu(e.clientX, e.clientY, folderItems(path)); } },
+    glyph(g), h("span", { class: "label" }, label, extra && h("small", {}, extra)));
+    const room = (d) => d?.total ? `${bytes(d.free)} free` : null;
+    const section = (title, items) => items.length ? [h("h3", {}, title), ...items] : [];
+    places.replaceChildren(place(home, "Home", "home"), place("/", "Computer", "disk", room(found.drives.find((d) => d.path === "/"))), place(TRASH, "Trash", "trash"),
+      ...section("Pinned", prefs.pins.map((p) => place(p, basename(p), "pin"))),
+      ...section("Drives", found.drives.filter((d) => d.path !== "/").map((d) => place(d.path, d.name, "disk", room(d)))),
+      ...section("Folders", found.folders.map((p) => place(p, p, "folder"))));
+    markPlace();
+  }
+  const markPlace = () => { for (const b of places.children) b.classList.toggle("current", b.dataset.path === args.path); };
+  const loadPlaces = () => api("GET", "/api/places").then((p) => { found = p; drawPlaces(); }, () => {}); // the fixed places still work
+  const folderItems = (path) => [
+    { label: "Open terminal here", run: () => launch("terminal", { cwd: path }) },
+    { label: "Open in Git", run: () => launch("git", { path }) },
+    prefs.pins.includes(path) ? { label: "Unpin from sidebar", run: () => setPref("pins", prefs.pins.filter((p) => p !== path)) }
+      : { label: "Pin to sidebar", run: () => setPref("pins", [...prefs.pins, path]) },
+  ];
 
   win.body.classList.add("files-body");
   win.body.append(h("div", { class: "toolbar" }, backBtn, fwdBtn, upBtn, crumbs, addBtn, viewBtn), places, pane, status, picker);
@@ -116,7 +135,7 @@ export function openFiles(win, args, home) {
     crumbs.replaceChildren(h("button", { type: "button", onclick: () => go(inTrash() ? TRASH : "/") }, inTrash() ? "Trash" : "/"),
       ...parts.map((p, i) => h("button", { type: "button", onclick: () => go("/" + parts.slice(0, i + 1).join("/")) }, p)));
     crumbs.scrollLeft = crumbs.scrollWidth;
-    for (const b of places.children) b.classList.toggle("current", b.dataset.path === args.path);
+    markPlace();
   }
 
   function draw() {
@@ -243,14 +262,14 @@ export function openFiles(win, args, home) {
     ] : [{ label: "Empty Trash…", danger: true, disabled: !entries.length, run: () => destroy(entries) }];
     if (!sel.length) return [...newItems(), null,
       { label: "Paste", disabled: !clipboard, run: paste },
-      { label: "Open terminal here", run: () => launch("terminal", { cwd: args.path }) }, null,
+      ...folderItems(args.path), null,
       { label: prefs.showHidden ? "Hide hidden files" : "Show hidden files", run: () => setPref("showHidden", !prefs.showHidden) },
       { label: "Refresh", run: refresh }];
     const paths = sel.map((e) => full(e.name));
     return [
       one && { label: "Open", run: () => open(one) },
       one && !one.dir && { label: "Open in Editor", run: () => launch("editor", { path: paths[0] }) },
-      one?.dir && { label: "Open terminal here", run: () => launch("terminal", { cwd: paths[0] }) },
+      ...(one?.dir ? folderItems(paths[0]) : []),
       one && !one.dir && { label: "Download", run: () => download(paths[0]) },
       one ? null : false,
       { label: "Cut", run: () => { clipboard = { op: "move", paths }; } },
@@ -315,10 +334,12 @@ export function openFiles(win, args, home) {
   });
 
   const onChange = (e) => { if (e.detail.includes(args.path)) refresh(); };
-  const onPrefs = () => draw();
+  const onPrefs = () => { draw(); drawPlaces(); };
   changedDir.addEventListener("change", onChange);
   addEventListener("prefs", onPrefs);
   addEventListener("signed-in", refresh);
+  drawPlaces();
+  loadPlaces();
   win.onClose = () => {
     changedDir.removeEventListener("change", onChange);
     removeEventListener("prefs", onPrefs);

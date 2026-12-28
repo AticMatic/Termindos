@@ -3,6 +3,8 @@ import { apps, focused, launch, restore, windows } from "./wm.js";
 import { openTerminal } from "./terminal.js";
 import { openFiles, TRASH } from "./files.js";
 import { openEditor } from "./editor.js";
+import { openGit } from "./git.js";
+import { links, openLink, setPanels } from "./links.js";
 import { openMonitor } from "./monitor.js";
 import { openSettings, WALLPAPERS } from "./settings.js";
 
@@ -23,6 +25,7 @@ function openViewer(win, { path }) {
 Object.assign(apps, {
   files: { name: "Files", icon: "files", w: 860, h: 540, pinned: true, open: (w, a) => openFiles(w, a, me.home) },
   terminal: { name: "Terminal", icon: "terminal", w: 780, h: 480, pinned: true, open: openTerminal },
+  git: { name: "Git", icon: "git", w: 980, h: 620, pinned: true, open: openGit },
   editor: { name: "Editor", icon: "editor", w: 820, h: 560, open: openEditor },
   monitor: { name: "System Monitor", icon: "monitor", w: 820, h: 600, pinned: true, single: true, open: openMonitor },
   settings: { name: "Settings", icon: "settings", w: 640, h: 600, pinned: true, single: true, open: (w) => openSettings(w, me, signOut) },
@@ -111,7 +114,8 @@ function toggleLauncher() {
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     list.replaceChildren(...startable.filter((id) => apps[id].name.toLowerCase().includes(q)).map((id) =>
-      h("button", { type: "button", onclick: () => run(() => launch(id)) }, icon(apps[id].icon), apps[id].name)));
+      h("button", { type: "button", onclick: () => run(() => launch(id)) }, icon(apps[id].icon), apps[id].name)),
+      ...links().filter((l) => !l.hidden && l.name.toLowerCase().includes(q)).map((l) => h("button", { type: "button", onclick: () => run(() => openLink(l)) }, icon("link"), l.name)));
     if (!list.children.length) list.append(h("p", { class: "empty" }, "No matching app"));
   };
   launcher = h("dialog", { class: "launcher", "aria-label": "All apps" }, search, list,
@@ -131,10 +135,22 @@ function startDesktop() {
   $("host").textContent = `${me.user}@${me.host}`;
   $("desktop").hidden = false;
   const shortcut = (name, img, run) => h("button", { type: "button", ondblclick: run, onclick: (e) => { if (e.detail === 0 || e.pointerType === "touch") run(); } }, icon(img), h("span", {}, name));
-  $("shortcuts").append(
+  const drawShortcuts = () => $("shortcuts").replaceChildren(
     shortcut("Home", "folder", () => launch("files", { path: me.home })),
     shortcut("Computer", "disk", () => launch("files", { path: "/" })),
-    shortcut("Trash", "trash", () => launch("files", { path: TRASH })));
+    shortcut("Trash", "trash", () => launch("files", { path: TRASH })),
+    ...links().filter((l) => !l.hidden).map((l) => {
+      const el = shortcut(l.name, "link", () => openLink(l));
+      el.title = l.url;
+      el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        menu(e.clientX, e.clientY, [{ label: "Open", run: () => openLink(l) }, { label: "Change name or address…", run: () => launch("settings") }]);
+      });
+      return el;
+    }));
+  drawShortcuts();
+  addEventListener("prefs", drawShortcuts);
+  api("GET", "/api/places").then((p) => setPanels(p.panels), () => {}); // the desktop works without them
   $("workspace").addEventListener("contextmenu", (e) => {
     if (e.target !== $("workspace") && e.target !== $("shortcuts")) return;
     e.preventDefault();

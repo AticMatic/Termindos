@@ -14,6 +14,8 @@ Termindos gives an Ubuntu VPS (or any systemd Linux machine) windows, a dock, a 
 - **A real window manager.** Drag, resize, snap, minimize; your layout returns after a reload. Choose a dock or a taskbar, light or dark.
 - **Files.** Browse, upload by dropping, download, rename, copy, move. Deleting goes to the standard Linux Trash.
 - **Editor.** Saves atomically, keeps permissions and line endings, and warns when a file changed underneath you.
+- **Git.** Finds your repositories; review changes, stage, commit, switch branches, pull, push and read history. It runs the server's own `git` with your existing keys.
+- **Places and panels.** Drives, web and config folders and your pinned folders in one sidebar. Installed control panels such as Cockpit, Webmin, aaPanel or Portainer get a desktop icon.
 - **System Monitor.** CPU, memory, network, disk and processes, live.
 
 Termindos draws its own desktop. It does not stream graphical Linux programs such as Firefox or LibreOffice.
@@ -58,6 +60,8 @@ desk.example.com {
 
 - **Change the password or lost your phone?** Run `termindos setup` on the server. Every device is signed out.
 - **Editing root's files?** Use `sudo` in a terminal. Termindos has exactly the permissions of the user it runs as. The installer picks the user running `sudo`, so installing from a root login gives a root desktop, where a mistake in Files can break the server. `--user NAME` picks a normal user instead.
+- **Git asks for a password?** The Git app can't prompt. Use an SSH key without a passphrase or a credential helper, or run that command in a terminal.
+- **A panel doesn't open?** It opens at its usual port in a new tab. If yours differs, correct it in Settings, and check that your firewall allows it.
 - **Something wrong?** `journalctl -u termindos`
 
 ## Security

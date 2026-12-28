@@ -58,9 +58,11 @@ func main() {
 	}
 }
 
+// configDir ignores XDG_CONFIG_HOME: a shell may set it but the systemd service
+// does not see it, and then a password reset would go to a file nobody reads.
 func configDir() (string, error) {
-	base, err := os.UserConfigDir()
-	return filepath.Join(base, "termindos"), err
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".config", "termindos"), err
 }
 
 func setup(in *os.File, out io.Writer) error {

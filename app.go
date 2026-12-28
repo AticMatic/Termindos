@@ -39,11 +39,13 @@ func (a *app) handler() http.Handler {
 	api.HandleFunc("GET /api/me", a.me)
 	api.HandleFunc("GET /api/sys", sysHandler)
 	api.HandleFunc("POST /api/sys/kill", killHandler)
+	api.HandleFunc("GET /api/places", placesHandler)
 	api.HandleFunc("GET /api/term", a.terms.list)
 	api.HandleFunc("POST /api/term", a.terms.create)
 	api.HandleFunc("DELETE /api/term/{id}", a.terms.remove)
 	api.HandleFunc("GET /api/term/{id}/ws", a.terms.attach)
 	files{home: a.user.HomeDir}.routes(api)
+	gitApp{home: a.user.HomeDir}.routes(api)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.auth.login)
