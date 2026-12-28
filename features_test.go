@@ -261,3 +261,88 @@ func TestSetupAndServiceAgreeOnTheConfigFolder(t *testing.T) {
 		t.Fatal(dir, err)
 	}
 }
+
+func TestStoreReadsPackages(t *testing.T) {
+	policy := parsePolicy(`nginx:
+  Installed: 1.24.0-2
+  Candidate: 1.24.0-3
+  Version table:
+     1.24.0-3 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+ *** 1.24.0-2 100
+docker.io:
+  Installed: (none)
+  Candidate: 27.5
+postgresql:
+  Installed: (none)
+  Candidate: 16+257
+apache2:
+  Installed: (none)
+  Candidate: 2.4
+`)
+	busy := listening("  sl  local_address rem_address   st\n   0: 0100007F:1538 00000000:0000 0A 0:0\n   1: 0100007F:0050 0100007F:9999 01 0:0\n",
+		"   0: 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 0:0\nshort\n")
+	if !busy[80] || !busy[5432] || len(busy) != 2 {
+		t.Fatalf("ports: %v", busy)
+	}
+	got := map[string]storeApp{}
+	for _, a := range resolveStore(policy, busy, func(bin string) bool { return bin == "nginx" || bin == "caddy" }) {
+		got[a.Name] = a
+	}
+	if a := got["Nginx"]; a.Installed != "1.24.0-2" || a.Available != "1.24.0-3" || a.Other || a.Busy != nil {
+		t.Errorf("installed: %+v", a) // its own port is not a clash
+	}
+	if a := got["Docker"]; !reflect.DeepEqual(a.Packages, []string{"docker.io"}) || a.Installed != "" {
+		t.Errorf("missing extras must be left out: %+v", a)
+	}
+	if a := got["PostgreSQL"]; !reflect.DeepEqual(a.Busy, []int{5432}) {
+		t.Errorf("busy port: %+v", a)
+	}
+	if a := got["Caddy"]; !a.Other || a.Available != "" {
+		t.Errorf("installed another way: %+v", a)
+	}
+	if len(catalog[2].Packages) != 3 {
+		t.Error("the catalog itself was changed")
+	}
+}
+
+func TestStoreCatalogIsSafeToType(t *testing.T) {
+	seen := map[string]bool{}
+	for _, a := range catalog {
+		if seen[a.Name] || a.About == "" || len(a.Packages) == 0 {
+			t.Errorf("bad entry %q", a.Name)
+		}
+		seen[a.Name] = true
+		for _, p := range a.Packages {
+			if strings.Trim(p, "abcdefghijklmnopqrstuvwxyz0123456789.+-") != "" || strings.HasPrefix(p, "-") {
+				t.Errorf("not a package name: %q", p)
+			}
+		}
+	}
+}
+
+func TestStoreHandler(t *testing.T) {
+	c := start(t)
+	c.want(401, "GET", "/api/store", nil)
+	c.login()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	c.want(501, "GET", "/api/store", nil)
+	put(t, bin+"/apt-cache", "#!/bin/sh\nprintf 'git:\\n  Installed: 2.43\\n  Candidate: 2.43\\n'\n")
+	os.Chmod(bin+"/apt-cache", 0o755)
+	if out := c.want(200, "GET", "/api/store", nil); !strings.Contains(out, `"installed":"2.43"`) {
+		t.Fatal(out)
+	}
+}
+
+func TestAdminRights(t *testing.T) {
+	for _, c := range []struct {
+		uid    int
+		groups []string
+		want   string
+	}{{0, nil, "root"}, {1000, []string{"desk", "sudo"}, "sudo"}, {1000, []string{"wheel"}, "sudo"}, {1000, []string{"desk", "sudoers"}, ""}, {1000, nil, ""}} {
+		if got := adminRights(c.uid, c.groups); got != c.want {
+			t.Errorf("%d %v: got %q, want %q", c.uid, c.groups, got, c.want)
+		}
+	}
+}

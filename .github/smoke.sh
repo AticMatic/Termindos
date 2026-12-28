@@ -20,11 +20,13 @@ PY
   curl -fsS "$url/" | grep -q "<title>Termindos"
   [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/me")" = 401 ]
   curl -fsS -c "$jar" -d "{\"password\":\"smoke test passphrase\",\"code\":\"$code\"}" "$url/api/login"
-  curl -fsS -b "$jar" "$url/api/me" | grep -q "\"user\":\"$me\""
+  curl -fsS -b "$jar" "$url/api/me" >me.json
+  grep -q "\"user\":\"$me\"" me.json
   curl -fsS -b "$jar" "$url/api/sys" | grep -q '"procs":\[{'
   curl -fsS -b "$jar" "$url/api/places" | grep -q '"path":"/","name":"/","total":'
   sudo -u "$me" -H sh -c 'git init -q "$HOME/smoke-repo"'
   curl -fsS -b "$jar" "$url/api/git/repos" | grep -q '"branch":'
+  curl -fsS -b "$jar" "$url/api/store" >store.json
   curl -fsS -b "$jar" -d '{}' "$url/api/term" | grep -q '"id"'
 
   [ "$(ps -o user= -C termindos)" = "$me" ]
@@ -44,4 +46,26 @@ wait $! || true
 
 try "$(id -un)"
 try root
+
+grep -q '"admin":"root"' me.json
+
+# Without --user the installer asks. This one has no sudo rights, which it must say.
+sudo useradd -m -s /bin/bash plain
+echo "smoke test passphrase" | sudo -u plain -H ./termindos setup >/dev/null
+printf 'nobody-here\nplain\n' | script -qec "sudo ./install.sh --binary ./termindos --port 7821" /dev/null | tee ask.log
+grep -q "no user called nobody-here" ask.log
+grep -q "plain (no admin rights)" ask.log
+grep -q "$(id -un) (can use sudo)" ask.log
+grep -q "plain cannot use sudo" ask.log
+[ "$(ps -o user= -C termindos)" = plain ]
+sudo ./install.sh --uninstall
+
+# Every package the store offers must exist on this Ubuntu, and git is installed here.
+python3 - <<'PY'
+import json
+apps = json.load(open("store.json"))
+missing = [a["name"] for a in apps if not a.get("available")]
+assert not missing, f"not in Ubuntu: {missing}"
+assert next(a for a in apps if a["name"] == "Git").get("installed")
+PY
 echo "smoke test passed"

@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/user"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,6 +42,7 @@ func (a *app) handler() http.Handler {
 	api.HandleFunc("GET /api/sys", sysHandler)
 	api.HandleFunc("POST /api/sys/kill", killHandler)
 	api.HandleFunc("GET /api/places", placesHandler)
+	api.HandleFunc("GET /api/store", storeHandler)
 	api.HandleFunc("GET /api/term", a.terms.list)
 	api.HandleFunc("POST /api/term", a.terms.create)
 	api.HandleFunc("DELETE /api/term/{id}", a.terms.remove)
@@ -56,9 +59,35 @@ func (a *app) handler() http.Handler {
 	return a.headers(http.NewCrossOriginProtection().Handler(mux))
 }
 
+// adminRights says how this desktop reaches root: "root", "sudo" or "" for not at all.
+// It looks at the groups this process runs with, because its terminals inherit those:
+// someone just added to a group gets the rights only after a restart.
+//
+// shortcut: a sudoers rule for one user is not seen, so the desktop only warns and never blocks.
+func adminRights(uid int, groups []string) string {
+	if uid == 0 {
+		return "root"
+	}
+	if slices.ContainsFunc(groups, func(g string) bool { return g == "sudo" || g == "wheel" || g == "admin" }) {
+		return "sudo"
+	}
+	return ""
+}
+
+func groupNames() []string {
+	ids, _ := os.Getgroups()
+	var names []string
+	for _, id := range ids {
+		if g, err := user.LookupGroupId(strconv.Itoa(id)); err == nil {
+			names = append(names, g.Name)
+		}
+	}
+	return names
+}
+
 func (a *app) me(w http.ResponseWriter, r *http.Request) {
 	host, _ := os.Hostname()
-	writeJSON(w, map[string]string{"user": a.user.Username, "home": a.user.HomeDir, "host": host, "version": version})
+	writeJSON(w, map[string]string{"user": a.user.Username, "home": a.user.HomeDir, "host": host, "version": version, "admin": adminRights(os.Getuid(), groupNames())})
 }
 
 func (a *app) headers(next http.Handler) http.Handler {

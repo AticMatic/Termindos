@@ -4,7 +4,8 @@ import { openTerminal } from "./terminal.js";
 import { openFiles, TRASH } from "./files.js";
 import { openEditor } from "./editor.js";
 import { openGit } from "./git.js";
-import { links, openLink, setPanels } from "./links.js";
+import { findPanels, links, openLink } from "./links.js";
+import { openStore } from "./store.js";
 import { openMonitor } from "./monitor.js";
 import { openSettings, WALLPAPERS } from "./settings.js";
 
@@ -26,6 +27,7 @@ Object.assign(apps, {
   files: { name: "Files", icon: "files", w: 860, h: 540, pinned: true, open: (w, a) => openFiles(w, a, me.home) },
   terminal: { name: "Terminal", icon: "terminal", w: 780, h: 480, pinned: true, open: openTerminal },
   git: { name: "Git", icon: "git", w: 980, h: 620, pinned: true, open: openGit },
+  store: { name: "Store", icon: "store", w: 900, h: 600, pinned: true, single: true, open: (w, a) => openStore(w, a, me) },
   editor: { name: "Editor", icon: "editor", w: 820, h: 560, open: openEditor },
   monitor: { name: "System Monitor", icon: "monitor", w: 820, h: 600, pinned: true, single: true, open: openMonitor },
   settings: { name: "Settings", icon: "settings", w: 640, h: 600, pinned: true, single: true, open: (w) => openSettings(w, me, signOut) },
@@ -150,7 +152,7 @@ function startDesktop() {
     }));
   drawShortcuts();
   addEventListener("prefs", drawShortcuts);
-  api("GET", "/api/places").then((p) => setPanels(p.panels), () => {}); // the desktop works without them
+  findPanels();
   $("workspace").addEventListener("contextmenu", (e) => {
     if (e.target !== $("workspace") && e.target !== $("shortcuts")) return;
     e.preventDefault();

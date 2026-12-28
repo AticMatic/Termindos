@@ -12,7 +12,7 @@ Usage: sudo bash install.sh [options]
 
   --domain NAME     serve HTTPS on port 443 for NAME (its DNS must point here)
   --behind-proxy    you run an HTTPS reverse proxy on this machine
-  --user NAME       whose desktop this is (default: the user running sudo, or root)
+  --user NAME       whose desktop this is (asked if left out)
   --port PORT       local port without --domain (default: 7820)
   --binary FILE     install this binary instead of downloading a release
   --uninstall       remove the program and service, keep the user's settings
@@ -20,6 +20,10 @@ USAGE
 }
 
 die() { echo "install: $*" >&2; exit 1; }
+
+can_sudo() {
+  [ "$(id -u "$1")" = 0 ] || [[ "$(LC_ALL=C sudo -n -l -U "$1" 2>/dev/null)" == *"may run"* ]]
+}
 
 domain="" proxy="" user="" port="" binary="" uninstall=""
 while [ $# -gt 0 ]; do
@@ -51,9 +55,12 @@ fi
 
 # Without a mode option, an existing install keeps its address and only updates.
 old_user="" update=""
-if [ -f "$UNITS/termindos.service" ] && [ -z "$domain$proxy$port" ]; then
-  update=1
+if [ -f "$UNITS/termindos.service" ]; then
   old_user=$(sed -n 's/^User=//p' "$UNITS/termindos.service")
+  user=${user_given:-$old_user}
+fi
+if [ -n "$old_user" ] && [ -z "$domain$proxy$port" ]; then
+  update=1
   if [ -n "$user_given" ] && [ "$user" != "$old_user" ]; then
     die "to change the user, also give --domain, --behind-proxy or --port"
   fi
@@ -65,11 +72,40 @@ port=${port:-7820}
 [[ -z "$domain" || "$domain" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "that is not a domain name: $domain"
 [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "that is not a port: $port"
 [ -z "$domain" ] || [ -z "$proxy" ] || die "use either --domain or --behind-proxy"
+
+if [ -z "$update$user_given" ] && { : </dev/tty; } 2>/dev/null; then
+  echo "Whose desktop should this be? Files, terminals and Git get exactly this user's rights."
+  while IFS=: read -r name _ id _ _ _ shell; do
+    if [ "$id" != 0 ] && { [ "$id" -lt 1000 ] || [ "$id" -ge 65000 ]; }; then continue; fi
+    case "$shell" in */nologin | */false) continue ;; esac
+    if [ "$id" = 0 ]; then note="full control of the server, risky"
+    elif can_sudo "$name"; then note="can use sudo"
+    else note="no admin rights"; fi
+    echo "  $name ($note)"
+  done < <(getent passwd)
+  while :; do
+    read -r -p "User [$user]: " answer </dev/tty || die "no user chosen"
+    if id -u -- "${answer:-$user}" >/dev/null 2>&1; then break; fi
+    echo "There is no user called ${answer:-$user}."
+  done
+  user=${answer:-$user}
+fi
+
 [[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || die "unsupported user name: $user"
 uid=$(id -u "$user") || die "no such user: $user"
 if [ "$uid" = 0 ]; then
   echo "Warning: this desktop runs as root. Whoever signs in controls the whole server, and a mistake in Files can break it." >&2
   echo "A normal user is safer: --user NAME" >&2
+elif ! can_sudo "$user"; then
+  group=sudo
+  getent group sudo >/dev/null || group=wheel
+  cat >&2 <<EOF
+Warning: $user cannot use sudo, so this desktop cannot install software or change system files.
+To allow it, run these as root:
+  passwd $user
+  usermod -aG $group $user
+  systemctl restart termindos
+EOF
 fi
 
 # Check before changing anything: a clash would also fight the other program for the port at boot.

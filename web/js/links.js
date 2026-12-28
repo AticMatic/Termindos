@@ -1,9 +1,9 @@
 // Control panels found on the server, plus links the user added.
-import { h, prefs, setPref } from "./ui.js";
+import { api, h, prefs, setPref } from "./ui.js";
 
 let panels = [];
-export function setPanels(found) {
-  panels = found;
+export async function findPanels() {
+  try { panels = (await api("GET", "/api/places")).panels; } catch { return; } // the desktop works without them
   dispatchEvent(new Event("panels"));
   dispatchEvent(new Event("prefs"));
 }

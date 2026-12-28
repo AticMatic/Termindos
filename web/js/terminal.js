@@ -11,6 +11,10 @@ const encoder = new TextEncoder();
 let libs;
 
 export async function openTerminal(win, args) {
+  // A command to type once. Taken out of args first, so a reload never repeats it.
+  let { run, enter } = args;
+  delete args.run;
+  delete args.enter;
   libs ??= Promise.all([import("/vendor/xterm.mjs"), import("/vendor/addon-fit.mjs"), import("/vendor/addon-webgl.mjs")]);
   const [{ Terminal }, { FitAddon }, { WebglAddon }] = await libs;
 
@@ -63,6 +67,11 @@ export async function openTerminal(win, args) {
         delay = 500;
         resize();
         sendSize();
+        if (run) {
+          const text = encoder.encode(run + (enter ? "\r" : ""));
+          run = null;
+          setTimeout(() => sendInput(text), 500); // after the prompt, so it is not printed twice
+        }
       });
     };
     sock.onclose = async (e) => {

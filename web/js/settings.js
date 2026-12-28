@@ -10,7 +10,8 @@ export function openSettings(win, me, signOut) {
       art && h("img", { src: art, alt: "" }), label)));
   const row = (label, control) => h("div", { class: "row" }, h("span", {}, label), control);
   const size = h("output", {}, `${prefs.fontSize} px`);
-  const about = h("dl", {}, h("dt", {}, "Termindos"), h("dd", {}, me.version), h("dt", {}, "Signed in as"), h("dd", {}, `${me.user}@${me.host}`));
+  const about = h("dl", {}, h("dt", {}, "Termindos"), h("dd", {}, me.version), h("dt", {}, "Signed in as"), h("dd", {}, `${me.user}@${me.host}`),
+    h("dt", {}, "Admin rights"), h("dd", {}, { root: "Full, this desktop runs as root", sudo: "Yes, with sudo in a terminal" }[me.admin] ?? "No, this user is not in the sudo group"));
 
   win.body.classList.add("settings-body");
   win.body.append(
