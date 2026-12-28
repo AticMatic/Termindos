@@ -49,17 +49,6 @@ try root
 
 grep -q '"admin":"root"' me.json
 
-# Without --user the installer asks. This one has no sudo rights, which it must say.
-sudo useradd -m -s /bin/bash plain
-echo "smoke test passphrase" | sudo -u plain -H ./termindos setup >/dev/null
-printf 'nobody-here\nplain\n' | script -qec "sudo ./install.sh --binary ./termindos --port 7821" /dev/null | tee ask.log
-grep -q "no user called nobody-here" ask.log
-grep -q "plain (no admin rights)" ask.log
-grep -q "$(id -un) (can use sudo)" ask.log
-grep -q "plain cannot use sudo" ask.log
-[ "$(ps -o user= -C termindos)" = plain ]
-sudo ./install.sh --uninstall
-
 # Every package the store offers must exist on this Ubuntu, and git is installed here.
 python3 - <<'PY'
 import json
@@ -68,4 +57,17 @@ missing = [a["name"] for a in apps if not a.get("available")]
 assert not missing, f"not in Ubuntu: {missing}"
 assert next(a for a in apps if a["name"] == "Git").get("installed")
 PY
+
+# Without --user the installer asks. This one has no sudo rights, which it must say.
+sudo useradd -m -s /bin/bash plain
+sudo install -m 0755 termindos /opt/termindos-smoke # plain cannot read this folder
+echo "smoke test passphrase" | sudo -u plain -H /opt/termindos-smoke setup >/dev/null
+printf 'nobody-here\nplain\n' | script -qec "sudo ./install.sh --binary ./termindos --port 7821" /dev/null | tee ask.log
+grep -q "no user called nobody-here" ask.log
+grep -q "plain (no admin rights)" ask.log
+grep -q "$(id -un) (can use sudo)" ask.log
+grep -q "plain cannot use sudo" ask.log
+[ "$(ps -o user= -C termindos)" = plain ]
+sudo ./install.sh --uninstall
+
 echo "smoke test passed"
