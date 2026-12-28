@@ -1,4 +1,5 @@
 import { linkEditor } from "./links.js";
+import { newVersion, updateNow, whatsNew } from "./update.js";
 import { api, ask, duration, h, prefs, report, setPref } from "./ui.js";
 
 export const WALLPAPERS = [["dusk", "Dusk"], ["glacier", "Glacier"], ["night", "Night"]];
@@ -10,6 +11,7 @@ export function openSettings(win, me, signOut) {
       art && h("img", { src: art, alt: "" }), label)));
   const row = (label, control) => h("div", { class: "row" }, h("span", {}, label), control);
   const size = h("output", {}, `${prefs.fontSize} px`);
+  const updateState = h("span", {}, "Checking for updates…"), updateButtons = h("span");
   const about = h("dl", {}, h("dt", {}, "Termindos"), h("dd", {}, me.version), h("dt", {}, "Signed in as"), h("dd", {}, `${me.user}@${me.host}`),
     h("dt", {}, "Admin rights"), h("dd", {}, { root: "Full, this desktop runs as root", sudo: "Yes, with sudo in a terminal" }[me.admin] ?? "No, this user is not in the sudo group"));
 
@@ -29,7 +31,12 @@ export function openSettings(win, me, signOut) {
       const { button } = await ask({ title: "Sign out everywhere?", text: "Open terminals keep running on the server.", buttons: [["ok", "Sign out"]] });
       if (button) signOut(true);
     } }, "Sign out everywhere")),
-    h("h2", {}, "About"), about);
+    h("h2", {}, "About"), row(updateState, updateButtons), about);
+
+  newVersion().then((v) => {
+    updateState.textContent = v ? `Termindos ${v} is available` : me.version === "dev" ? "Built from source, so updates are not checked" : "Termindos is up to date";
+    if (v) updateButtons.append(h("button", { type: "button", onclick: whatsNew }, "What’s new"), " ", h("button", { type: "button", class: "primary", onclick: () => updateNow(v) }, "Update"));
+  }, (err) => { updateState.textContent = err.message; });
 
   api("GET", "/api/sys").then((s) => {
     for (const [k, v] of [["System", s.os], ["Kernel", s.kernel], ["Processors", String(s.cores)], ["Uptime", duration(s.uptime)]]) about.append(h("dt", {}, k), h("dd", {}, v));

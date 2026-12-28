@@ -32,6 +32,7 @@ const usage = `Termindos turns this server into a desktop you open in the browse
 
   termindos setup      create or reset the password and two-factor secret
   termindos serve      start the server (see: termindos serve -h)
+  termindos update     install the newest release (needs root)
   termindos version    print the version
 `
 
@@ -46,6 +47,8 @@ func main() {
 		err = setup(os.Stdin, os.Stdout)
 	case "serve":
 		err = serve(os.Args[2:])
+	case "update":
+		err = update()
 	case "version":
 		fmt.Println(version)
 	default:

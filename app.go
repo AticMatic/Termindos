@@ -27,14 +27,16 @@ import (
 var webFS embed.FS
 
 type app struct {
-	auth  *auth
-	terms *terminals
-	user  *user.User
-	cron  cronApp
+	auth     *auth
+	terms    *terminals
+	user     *user.User
+	cron     cronApp
+	releases releases
 }
 
 func newApp(dir string, me *user.User, secure, proxied bool) *app {
-	a := &app{auth: newAuth(dir, secure, proxied), terms: newTerminals(me.HomeDir), user: me, cron: cronApp{me.Username, &sync.Mutex{}}}
+	a := &app{auth: newAuth(dir, secure, proxied), terms: newTerminals(me.HomeDir), user: me, cron: cronApp{me.Username, &sync.Mutex{}},
+		releases: releases{url: "https://github.com/AticMatic/Termindos/releases/latest"}}
 	go a.auth.watchCredentials(2 * time.Second)
 	return a
 }
@@ -42,6 +44,7 @@ func newApp(dir string, me *user.User, secure, proxied bool) *app {
 func (a *app) handler() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/me", a.me)
+	api.HandleFunc("GET /api/update", a.releases.handler)
 	api.HandleFunc("GET /api/sys", sysHandler)
 	api.HandleFunc("POST /api/sys/kill", killHandler)
 	api.HandleFunc("GET /api/places", placesHandler)

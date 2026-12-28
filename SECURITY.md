@@ -36,4 +36,5 @@ Verify a release binary with `gh attestation verify termindos-linux-amd64 --repo
 - The GitHub app can only make a fixed set of `gh` calls, and the browser never receives the GitHub token. `gh` stores it on the server, readable by the desktop's user.
 - SSH keys created by the Git app have no passphrase, because the app cannot ask for one. An existing key is never replaced.
 - The Store never installs anything itself and never sees your `sudo` password. It types a fixed `apt` command into a terminal, and packages come from the sources your system already trusts.
+- While someone is signed in, the server asks GitHub about once a day which release is newest. It sends nothing about you or the server. Updates are never installed by themselves, and need `sudo` unless the desktop runs as root.
 - Sessions live in memory, so restarting the service signs everyone out.
