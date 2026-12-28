@@ -30,10 +30,11 @@ type app struct {
 	auth  *auth
 	terms *terminals
 	user  *user.User
+	cron  cronApp
 }
 
 func newApp(dir string, me *user.User, secure, proxied bool) *app {
-	a := &app{auth: newAuth(dir, secure, proxied), terms: newTerminals(me.HomeDir), user: me}
+	a := &app{auth: newAuth(dir, secure, proxied), terms: newTerminals(me.HomeDir), user: me, cron: cronApp{me.Username, &sync.Mutex{}}}
 	go a.auth.watchCredentials(2 * time.Second)
 	return a
 }
@@ -53,6 +54,13 @@ func (a *app) handler() http.Handler {
 	gitApp{home: a.user.HomeDir, clones: &sync.Map{}}.routes(api)
 	api.HandleFunc("GET /api/github", githubRead)
 	api.HandleFunc("POST /api/github", githubRun)
+
+	api.HandleFunc("GET /api/projects", a.projects)
+	api.HandleFunc("GET /api/services", servicesHandler)
+	api.HandleFunc("POST /api/services", controlService)
+	api.HandleFunc("POST /api/services/socket", testSocket)
+	api.HandleFunc("GET /api/log", logHandler)
+	a.cron.routes(api)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.auth.login)

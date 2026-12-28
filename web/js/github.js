@@ -12,7 +12,7 @@ const website = (url, label, cls) => h("a", { class: cls, href: url?.startsWith(
 
 export function openGitHub(win, args, home) {
   win.body.classList.add("git-body", "hub-body");
-  let login = "", repos = [], page = 1, more = false, cloned = new Map(), repo = null, tab = "pulls", seq = 0, tabSeq = 0, wasFocused = true;
+  let login = "", repos = [], page = 1, more = false, cloned = new Map(), repo = null, tab = TABS[args.tab] ? args.tab : "pulls", seq = 0, tabSeq = 0, wasFocused = true;
 
   const search = h("input", { type: "search", placeholder: "Search your repositories", "aria-label": "Search your repositories", oninput: () => drawRepos() });
   const who = h("span", { class: "dim" });

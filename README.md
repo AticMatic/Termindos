@@ -14,6 +14,9 @@ Termindos gives an Ubuntu VPS (or any systemd Linux machine) windows, a dock, a 
 - **A real window manager.** Drag, resize, snap, minimize; your layout returns after a reload. Choose a dock or a taskbar, light or dark.
 - **Files.** Browse, upload by dropping, download, rename, copy, move. Deleting goes to the standard Linux Trash.
 - **Editor.** Saves atomically, keeps permissions and line endings, and warns when a file changed underneath you.
+- **Projects.** Finds what is already on the server, with or without a control panel: every site and repository with its websites, certificates, running programs, WebSockets, scheduled tasks, logs and deployment, on one page.
+- **Services.** Start, stop and restart what runs under systemd, PM2, Supervisor and Docker, read logs live, see every open port, and test WebSockets.
+- **Scheduled Tasks.** Add, edit, pause and run cron jobs in plain words, and see when each runs next.
 - **Git.** Clone or create repositories, or find the ones you have; review changes, stage, commit, stash, switch and delete branches, pull, push and read history. It runs the server's own `git` with your existing keys, and can create an SSH key for you.
 - **GitHub.** Browse and clone your repositories, see pull requests, issues and Actions runs, check out or create a pull request, and publish a local project. It uses GitHub's own `gh`, which keeps your sign-in on your server.
 - **Places and panels.** Drives, web and config folders and your pinned folders in one sidebar. Installed control panels such as Cockpit, Webmin, aaPanel or Portainer get a desktop icon.
@@ -63,6 +66,7 @@ desk.example.com {
 - **Change the password or lost your phone?** Run `termindos setup` on the server. Every device is signed out.
 - **Editing root's files?** Use `sudo` in a terminal. Termindos has exactly the permissions of the user it runs as. A root desktop works, but a mistake in Files can then break the server.
 - **Need root or another user?** Click your name in the top bar. It shows your admin rights and opens a terminal as root or another user. Files, Git and the Editor keep acting as the desktop's user.
+- **Projects of other users missing?** Control panels often give each site its own closed user. Only a root desktop can see and manage them all: `sudo bash install.sh --user root`. Git then still works in each folder as its owner, with that user's keys.
 - **No sudo rights?** As root, run `usermod -aG sudo NAME`, `systemctl restart termindos` and `passwd NAME`.
 - **Change whose desktop it is?** Run `sudo bash install.sh --user NAME`; the address is kept. Each user has their own password and two-factor code.
 - **Git asks for a password?** The Git app can't prompt. Sign in with the GitHub app, add the SSH key from Git's first page to your host, or run that command in a terminal.

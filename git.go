@@ -73,6 +73,14 @@ func git(ctx context.Context, dir, stdin string, max int, args ...string) (*capp
 // Nothing can prompt: there is no terminal, so a missing password or
 // passphrase is an error instead of a hang.
 func tool(ctx context.Context, dir, stdin string, max int, progress io.Writer, name string, args ...string) (*capped, error) {
+	uid := os.Getuid()
+	if name == "git" { // gh and ssh-keygen use this desktop's own sign-in and home
+		uid = worker(dir)
+	}
+	return toolAs(ctx, uid, dir, stdin, max, progress, nil, name, args...)
+}
+
+func toolAs(ctx context.Context, uid int, dir, stdin string, max int, progress io.Writer, env []string, name string, args ...string) (*capped, error) {
 	literal := "1"
 	if name == "git" {
 		if args[0] == "stash" { // it cleans up with ":/", which must keep its meaning; no file names are passed to it
@@ -82,10 +90,14 @@ func tool(ctx context.Context, dir, stdin string, max int, progress io.Writer, n
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS="+literal, "GIT_EDITOR=true", "GIT_PAGER=cat",
+	cmd.Env = os.Environ()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := actAs(cmd, uid); err != nil {
+		return &capped{}, err
+	}
+	cmd.Env = append(append(cmd.Env, env...), "LC_ALL=C.UTF-8", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS="+literal, "GIT_EDITOR=true", "GIT_PAGER=cat",
 		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1")
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) } // ssh and hooks too
 	cmd.WaitDelay = 2 * time.Second
 	out, errOut := &capped{max: max}, &capped{max: 16 << 10}
@@ -95,7 +107,7 @@ func tool(ctx context.Context, dir, stdin string, max int, progress io.Writer, n
 	case err == nil:
 		return out, nil
 	case errors.Is(err, exec.ErrNotFound):
-		return out, gitError{name + " isn’t installed. You can install it from the Store."}
+		return out, gitError{name + " isn’t installed on this server."}
 	case ctx.Err() != nil:
 		return out, gitError{name + " took too long and was stopped."}
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
@@ -139,7 +151,7 @@ type gitRepo struct {
 // gitDir is where a repository keeps its data; a worktree or submodule points elsewhere.
 func gitDir(repo string) string {
 	dir := filepath.Join(repo, ".git")
-	if b, err := os.ReadFile(dir); err == nil {
+	if b, err := readSmall(dir); err == nil {
 		dir = strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:"))
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(repo, dir)
@@ -152,7 +164,7 @@ var githubURL = regexp.MustCompile(`(?m)^\s*url\s*=\s*(?:https://(?:[^@/\s]+@)?|
 
 // githubOf names the first GitHub remote, read from disk like headOf.
 func githubOf(repo string) string {
-	b, _ := os.ReadFile(filepath.Join(gitDir(repo), "config"))
+	b, _ := readSmall(filepath.Join(gitDir(repo), "config"))
 	if m := githubURL.FindSubmatch(b); m != nil {
 		return string(m[1])
 	}
@@ -162,7 +174,7 @@ func githubOf(repo string) string {
 // headOf reads the branch from disk: running git in every folder found would
 // be slow and would act on the config of repositories nobody opened.
 func headOf(repo string) string {
-	b, _ := os.ReadFile(filepath.Join(gitDir(repo), "HEAD"))
+	b, _ := readSmall(filepath.Join(gitDir(repo), "HEAD"))
 	head := strings.TrimSpace(string(b))
 	if name, ok := strings.CutPrefix(head, "ref: refs/heads/"); ok {
 		return name
@@ -172,36 +184,43 @@ func headOf(repo string) string {
 
 func findRepos(roots []string, budget time.Duration) []gitRepo {
 	out, seen, stop := []gitRepo{}, map[string]bool{}, time.Now().Add(budget)
-	var walk func(dir string, depth int)
-	walk = func(dir string, depth int) {
-		if seen[dir] || time.Now().After(stop) {
-			return
-		}
-		seen[dir] = true
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			out = append(out, gitRepo{dir, headOf(dir), githubOf(dir)})
-			if depth > 0 { // a home folder kept in git still has projects inside
-				return
+	// Level by level, so one huge folder can't use up the time before the other sites are seen.
+	for depth := 0; depth <= 4; depth++ {
+		var next []string
+		for _, dir := range roots {
+			if time.Now().After(stop) {
+				return out
+			}
+			if seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+				out = append(out, gitRepo{dir, headOf(dir), githubOf(dir)})
+				if depth > 0 { // a home folder kept in git still has projects inside
+					continue
+				}
+			}
+			if depth == 4 {
+				continue
+			}
+			des, _ := os.ReadDir(dir)
+			for _, d := range des {
+				if d.IsDir() && !strings.HasPrefix(d.Name(), ".") && d.Name() != "node_modules" && d.Name() != "vendor" {
+					next = append(next, filepath.Join(dir, d.Name()))
+				}
 			}
 		}
-		if depth == 4 {
-			return
-		}
-		des, _ := os.ReadDir(dir)
-		for _, d := range des {
-			if d.IsDir() && !strings.HasPrefix(d.Name(), ".") && d.Name() != "node_modules" && d.Name() != "vendor" {
-				walk(filepath.Join(dir, d.Name()), depth+1)
-			}
-		}
-	}
-	for _, r := range roots {
-		walk(r, 0)
+		roots = next
 	}
 	return out
 }
 
+var webFolders = []string{"/var/www", "/www/wwwroot", "/srv", "/opt"}
+
 func (g gitApp) repos(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, findRepos([]string{g.home, "/var/www", "/www/wwwroot", "/srv", "/opt"}, 3*time.Second))
+	dirs, _ := homes(g.home)
+	writeJSON(w, findRepos(append(dirs, webFolders...), 3*time.Second))
 }
 
 type gitFile struct {

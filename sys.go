@@ -23,6 +23,7 @@ type process struct {
 	State string `json:"state"`
 	Ticks uint64 `json:"ticks"` // CPU time used so far; the client turns deltas into percent
 	RSS   uint64 `json:"rss"`
+	ppid  int
 	Start uint64 `json:"start"` // with the pid, identifies a process even if the pid is reused
 }
 
@@ -163,7 +164,8 @@ func parseStat(s string) (process, bool) {
 	if len(f) < 22 {
 		return process{}, false
 	}
-	return process{Name: s[open+1 : end], State: f[0], Ticks: num(f[11]) + num(f[12]),
+	ppid, _ := strconv.Atoi(f[1])
+	return process{ppid: ppid, Name: s[open+1 : end], State: f[0], Ticks: num(f[11]) + num(f[12]),
 		Start: num(f[19]), RSS: num(f[21]) * uint64(os.Getpagesize())}, true
 }
 

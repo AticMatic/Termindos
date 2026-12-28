@@ -9,6 +9,10 @@ import { findPanels, links, openLink } from "./links.js";
 import { openStore } from "./store.js";
 import { userMenu } from "./user.js";
 import { openMonitor } from "./monitor.js";
+import { openProjects } from "./projects.js";
+import { openServices } from "./services.js";
+import { openTasks } from "./tasks.js";
+import { openLogs } from "./logs.js";
 import { openSettings, WALLPAPERS } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,12 +32,16 @@ function openViewer(win, { path }) {
 Object.assign(apps, {
   files: { name: "Files", icon: "files", w: 860, h: 540, pinned: true, open: (w, a) => openFiles(w, a, me.home) },
   terminal: { name: "Terminal", icon: "terminal", w: 780, h: 480, pinned: true, open: openTerminal },
+  projects: { name: "Projects", icon: "projects", w: 1020, h: 640, pinned: true, single: true, open: (w, a) => openProjects(w, a, me) },
   git: { name: "Git", icon: "git", w: 980, h: 620, pinned: true, open: (w, a) => openGit(w, a, me.home) },
   github: { name: "GitHub", icon: "github", w: 980, h: 620, pinned: true, open: (w, a) => openGitHub(w, a, me.home) },
+  services: { name: "Services", icon: "services", w: 900, h: 600, pinned: true, single: true, open: openServices },
+  tasks: { name: "Scheduled Tasks", icon: "tasks", w: 860, h: 560, pinned: true, open: (w, a) => openTasks(w, a, me) },
   store: { name: "Store", icon: "store", w: 900, h: 600, pinned: true, single: true, open: (w, a) => openStore(w, a, me) },
   editor: { name: "Editor", icon: "editor", w: 820, h: 560, open: openEditor },
   monitor: { name: "System Monitor", icon: "monitor", w: 820, h: 600, pinned: true, single: true, open: openMonitor },
   settings: { name: "Settings", icon: "settings", w: 640, h: 600, pinned: true, single: true, open: (w) => openSettings(w, me, signOut) },
+  logs: { name: "Logs", icon: "logs", w: 860, h: 520, open: openLogs },
   viewer: { name: "Viewer", icon: "image", w: 760, h: 560, open: openViewer },
 });
 const startable = Object.keys(apps).filter((id) => apps[id].pinned);

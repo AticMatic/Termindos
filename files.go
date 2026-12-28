@@ -167,6 +167,12 @@ func (f files) write(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	tmp, err := createTemp(filepath.Dir(p), mode)
+	if err == nil && statErr != nil {
+		if err = adopt(tmp, filepath.Dir(p)); err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}
 	if err != nil && statErr == nil {
 		inPlace = true
 		tmp, err = os.CreateTemp("", "termindos-*")
@@ -243,7 +249,9 @@ func (f files) mkdir(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := clean(in.Path)
 	if err == nil {
-		err = os.Mkdir(p, 0o777)
+		if err = os.Mkdir(p, 0o777); err == nil {
+			err = adoptDir(p)
+		}
 	}
 	done(w, err)
 }

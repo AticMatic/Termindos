@@ -202,8 +202,14 @@ func TestFindReposSkipsClutter(t *testing.T) {
 	for _, p := range []string{"a", "node_modules/x", ".cache/y", "a/inner", "b/c/d"} {
 		put(t, filepath.Join(root, p, ".git/HEAD"), "ref: refs/heads/feature/one\n")
 	}
+	for _, r := range findRepos([]string{root}, time.Second) {
+		if r.Path == root+"/a/inner" {
+			t.Fatal("a repository inside another one is clutter")
+		}
+	}
 	got := findRepos([]string{root, root + "/a", "/no/such"}, time.Second)
-	want := []gitRepo{{root + "/a", "feature/one", ""}, {root + "/b/c/d", "feature/one", ""}}
+	// "a" is also a folder to search in, so what is inside it counts too.
+	want := []gitRepo{{root + "/a", "feature/one", ""}, {root + "/a/inner", "feature/one", ""}, {root + "/b/c/d", "feature/one", ""}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}

@@ -26,8 +26,12 @@ func (g gitApp) create(w http.ResponseWriter, r *http.Request) {
 		gitFail(w, err)
 		return
 	}
-	if err := os.Mkdir(dir, 0o755); err != nil { // never takes over an existing folder
+	if err := vacant(dir); err != nil { // never takes over an existing folder
 		fail(w, err)
+		return
+	}
+	if err := makeDirs(r.Context(), dir); err != nil {
+		gitFail(w, err)
 		return
 	}
 	if _, err := git(r.Context(), dir, "", gitMaxDiff, "init"); err != nil {
@@ -37,7 +41,7 @@ func (g gitApp) create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"path": dir})
 }
 
-// newFolder checks the name and makes the folder it will go in.
+// newFolder checks the name and returns the full path.
 func newFolder(folder, name string) (string, error) {
 	parent, err := clean(folder)
 	if err != nil {
@@ -46,7 +50,7 @@ func newFolder(folder, name string) (string, error) {
 	if name == "" || name == "." || name == ".." || name == ".git" || strings.ContainsAny(name, "/\x00") {
 		return "", gitError{"That name can’t be used for a folder."}
 	}
-	return filepath.Join(parent, name), os.MkdirAll(parent, 0o755)
+	return filepath.Join(parent, name), nil
 }
 
 var (
@@ -98,6 +102,10 @@ func (g gitApp) clone(w http.ResponseWriter, r *http.Request) {
 	}
 	dir, err := newFolder(in.Folder, name)
 	if err != nil {
+		gitFail(w, err)
+		return
+	}
+	if err := makeDirs(r.Context(), filepath.Dir(dir)); err != nil {
 		gitFail(w, err)
 		return
 	}

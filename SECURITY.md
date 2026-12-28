@@ -29,6 +29,10 @@ Verify a release binary with `gh attestation verify termindos-linux-amd64 --repo
 - The code is checked before the slower password hash, so response time reveals whether a code was right, though never the password. The guess limit is per address; there is no global one, because that would let strangers lock you out.
 - The memory of used codes is lost on restart, so a code could work again for up to 90 seconds after one.
 - Opening a repository in the Git app runs `git` in it, like doing so in a shell. Its hooks run when you commit, switch, pull or push. External diff programs and file-system monitors set in a repository are never run, and folders are listed without running `git`.
+- On a root desktop, Git runs in a folder as the user who owns it, so a site's hooks can't become root. New files made there belong to that user too.
+- Services runs a fixed set of `systemctl`, `pm2`, `supervisorctl` and `docker` actions. Without root it types the `sudo` command into a terminal instead. PM2 is run as the user it belongs to.
+- Scheduled Tasks changes only the exact line you edited, and refuses if that line has changed since. As with `crontab -e`, whoever signs in can schedule any command as the desktop's user, or as anyone if that is root.
+- The WebSocket test connects only to ports on the server itself.
 - The GitHub app can only make a fixed set of `gh` calls, and the browser never receives the GitHub token. `gh` stores it on the server, readable by the desktop's user.
 - SSH keys created by the Git app have no passphrase, because the app cannot ask for one. An existing key is never replaced.
 - The Store never installs anything itself and never sees your `sudo` password. It types a fixed `apt` command into a terminal, and packages come from the sources your system already trusts.

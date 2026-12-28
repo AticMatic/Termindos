@@ -30,11 +30,59 @@ PY
   curl -fsS -b "$jar" "$url/api/github?what=me" | grep -q '"installed":true,"login":""' # the real gh, signed out
   curl -fsS -b "$jar" -d '{}' "$url/api/term" | grep -q '"id"'
 
+  # What already runs here: services, ports, scheduled tasks and other people's projects.
+  curl -fsS -b "$jar" "$url/api/services" >services.json
+  grep -q '"id":"smoke-web.service"' services.json
+  grep -q '"port":7899' services.json
+  curl -fsS -b "$jar" "$url/api/log?kind=systemd&id=smoke-web.service" | grep -q '"text":'
+  curl -fsS -b "$jar" "$url/api/projects" >projects.json
+  curl -fsS -b "$jar" -d "{\"source\":\"user:$me\",\"schedule\":\"0 3 * * *\",\"command\":\"true smoke\"}" "$url/api/cron"
+  sudo crontab -u "$me" -l | grep -qx '0 3 \* \* \* true smoke'
+  curl -fsS -b "$jar" "$url/api/cron" | grep -q '"command":"true smoke"'
+  curl -fsS -b "$jar" -d "{\"source\":\"user:$me\",\"old\":\"0 3 * * * true smoke\",\"remove\":true}" "$url/api/cron"
+  if sudo crontab -u "$me" -l 2>/dev/null | grep -q smoke; then echo "the task was not removed" >&2; exit 1; fi
+  if [ "$me" = root ]; then as_root; fi
+
   [ "$(ps -o user= -C termindos)" = "$me" ]
 
   sudo ./install.sh --uninstall
   if systemctl is-active --quiet termindos.socket; then echo "still running after uninstall" >&2; exit 1; fi
 }
+
+# A root desktop works in a site user's folder as that user.
+as_root() {
+  python3 - <<'PY'
+import json
+p = next(p for p in json.load(open("projects.json"))["projects"] if p["path"] == "/home/siteuser/htdocs/shop")
+assert p["owner"] == "siteuser" and p["repo"], p
+assert [s["id"] for s in p["services"]] == ["smoke-web.service"], p
+assert [x["port"] for x in p["ports"]] == [7899], p
+PY
+  shop=/home/siteuser/htdocs/shop
+  curl -fsS -b "$jar" -X PUT --data-binary hello "$url/api/fs/raw?path=$shop/new.txt" >/dev/null
+  [ "$(sudo stat -c %U $shop/new.txt)" = siteuser ]
+  curl -fsS -b "$jar" "$url/api/git/status?path=$shop" | grep -q '"path":"new.txt"' # refused as root: "dubious ownership"
+  before=$(systemctl show -P MainPID smoke-web)
+  curl -fsS -b "$jar" -d '{"kind":"systemd","id":"smoke-web.service","op":"restart"}' "$url/api/services"
+  [ "$(systemctl show -P MainPID smoke-web)" != "$before" ]
+  curl -fsS -b "$jar" -d '{"source":"user:siteuser","schedule":"@daily","command":"true site"}' "$url/api/cron"
+  sudo crontab -u siteuser -l | grep -qx '@daily true site'
+}
+
+# A site as a control panel would set it up: its own user, a repository and a program.
+command -v crontab >/dev/null || sudo apt-get install -y cron
+sudo useradd -m -s /bin/bash siteuser
+sudo -u siteuser -H sh -c 'mkdir -p ~/htdocs && git init -q ~/htdocs/shop'
+sudo tee /etc/systemd/system/smoke-web.service >/dev/null <<'UNIT'
+[Service]
+User=siteuser
+WorkingDirectory=/home/siteuser/htdocs/shop
+ExecStart=/usr/bin/python3 -m http.server 7899 --bind 127.0.0.1
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl start smoke-web
 
 # A busy port must be reported before anything is installed.
 python3 -m http.server 7821 --bind 127.0.0.1 >/dev/null 2>&1 &

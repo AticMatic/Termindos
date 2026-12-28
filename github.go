@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -124,10 +125,22 @@ func githubRun(w http.ResponseWriter, r *http.Request) {
 	case "rerun":
 		_, err = gh(ctx, "/", "api", "--method", "POST", "repos/"+in.Repo+"/actions/runs/"+strconv.FormatInt(in.ID, 10)+"/rerun")
 	case "checkout":
-		_, err = gh(ctx, dir, "pr", "checkout", strconv.FormatInt(max(in.ID, 1), 10))
+		n := strconv.FormatInt(max(in.ID, 1), 10)
+		if worker(dir) == os.Getuid() {
+			_, err = gh(ctx, dir, "pr", "checkout", n)
+			break
+		}
+		// The owner of this folder has their own key but not this desktop's GitHub sign-in.
+		if _, err = git(ctx, dir, "", gitMaxDiff, "fetch", "origin", "pull/"+n+"/head:pull-"+n); err == nil {
+			_, err = git(ctx, dir, "", gitMaxDiff, "switch", "pull-"+n)
+		}
 	case "publish":
 		if !repoName.MatchString(in.Name) || strings.HasPrefix(in.Name, "-") {
 			gitFail(w, gitError{"Use only letters, numbers, dots, dashes and underscores in the name."})
+			return
+		}
+		if worker(dir) != os.Getuid() {
+			gitFail(w, gitError{"This folder belongs to another user, who isn’t signed in to GitHub. Sign in as that user in a terminal and publish it there."})
 			return
 		}
 		visibility := "--public"
