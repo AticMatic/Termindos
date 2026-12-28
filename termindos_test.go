@@ -148,7 +148,7 @@ func TestClientIP(t *testing.T) {
 
 func TestAPIRequiresSession(t *testing.T) {
 	c := start(t)
-	for _, route := range []string{"GET /api/me", "GET /api/sys", "POST /api/sys/kill", "GET /api/term", "POST /api/term",
+	for _, route := range []string{"GET /api/me", "GET /api/update", "GET /api/sys", "POST /api/sys/kill", "GET /api/term", "POST /api/term",
 		"DELETE /api/term/x", "GET /api/term/x/ws", "GET /api/fs/list?path=/", "GET /api/fs/raw?path=/etc/passwd",
 		"PUT /api/fs/raw?path=/tmp/x", "POST /api/fs/mkdir", "POST /api/fs/move", "POST /api/fs/copy",
 		"POST /api/fs/trash", "GET /api/fs/trash", "POST /api/fs/restore", "POST /api/fs/empty", "GET /api/unknown"} {

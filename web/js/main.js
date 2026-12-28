@@ -13,6 +13,7 @@ import { openProjects } from "./projects.js";
 import { openServices } from "./services.js";
 import { openTasks } from "./tasks.js";
 import { openLogs } from "./logs.js";
+import { noticeUpdate } from "./update.js";
 import { openSettings, WALLPAPERS } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -184,6 +185,8 @@ function startDesktop() {
   });
   restore();
   drawDock();
+  noticeUpdate();
+  setInterval(noticeUpdate, 86400000);
 }
 
 addEventListener("keydown", (e) => {
@@ -284,5 +287,7 @@ sw?.addEventListener("controllerchange", () => {
   controlled = true;
 });
 sw?.register("/sw.js").then((reg) => {
-  addEventListener("focus", () => reg.update().catch(() => {})); // an open page never looks for updates by itself
+  const look = () => reg.update().catch(() => {}); // an open page never looks for updates by itself
+  addEventListener("focus", look);
+  addEventListener("signed-in", look); // an update signs everyone out
 }, () => {}); // the app works without it

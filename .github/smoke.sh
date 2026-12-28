@@ -8,6 +8,16 @@ try() { # user
   sudo ./install.sh --binary ./termindos --user "$me" --port 7821
   sudo ./install.sh --binary ./termindos # a plain update must keep the port
 
+  # A broken version must be undone, even though the restart kills an installer that runs in a Termindos terminal.
+  printf '#!/bin/sh\nexit 1\n' >broken
+  # shellcheck disable=SC2016 # for the inner shell
+  if sudo sh -c 'echo $$ >/sys/fs/cgroup/system.slice/termindos.service/cgroup.procs && exec ./install.sh --binary ./broken'; then
+    echo "installed a broken version" >&2; exit 1
+  fi
+  while [ "$(systemctl show -p ActiveState --value termindos-update)" != inactive ]; do sleep 1; done
+  cmp ./termindos /usr/local/bin/termindos
+  systemctl is-active termindos.service
+
   code=$(SECRET=$(sed -n 's/^Two-factor secret: //p' <<<"$setup") python3 - <<'PY'
 import base64, hmac, os, struct, time
 d = hmac.new(base64.b32decode(os.environ["SECRET"]), struct.pack(">Q", int(time.time()) // 30), "sha1").digest()
@@ -44,6 +54,11 @@ PY
   if [ "$me" = root ]; then as_root; fi
 
   [ "$(ps -o user= -C termindos)" = "$me" ]
+
+  sudo ./termindos update # downloads the real newest release
+  [ "$(termindos version)" != dev ]
+  sudo ./termindos update | grep -q "already the newest"
+  curl -fsS "$url/" | grep -q "<title>Termindos"
 
   sudo ./install.sh --uninstall
   if systemctl is-active --quiet termindos.socket; then echo "still running after uninstall" >&2; exit 1; fi

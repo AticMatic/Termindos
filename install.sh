@@ -47,7 +47,7 @@ command -v systemctl >/dev/null || die "systemd is required"
 
 if [ -n "$uninstall" ]; then
   systemctl disable --now termindos.socket termindos.service 2>/dev/null || true
-  rm -f "$UNITS/termindos.socket" "$UNITS/termindos.service" "$BIN"
+  rm -f "$UNITS/termindos.socket" "$UNITS/termindos.service" "$BIN" "$BIN.new" "$BIN.old"
   systemctl daemon-reload
   echo "Removed. Settings are still in ~/.config/termindos of the user who ran it."
   exit 0
@@ -131,8 +131,10 @@ if [ -z "$binary" ]; then
   (cd "$tmp" && sha256sum --check --strict --ignore-missing SHA256SUMS) || die "checksum mismatch, nothing was installed"
   binary="$tmp/termindos-linux-$arch"
 fi
-install -m 0755 "$binary" "$BIN.new"
-mv -f "$BIN.new" "$BIN" # atomic, and safe while the old version runs
+if [ -z "$update" ]; then
+  install -m 0755 "$binary" "$BIN.new"
+  mv -f "$BIN.new" "$BIN" # atomic, and safe while an old version runs
+fi
 
 if ! sudo -u "$user" -H sh -c 'test -s "$HOME/.config/termindos/auth.json"'; then
   echo "Create the sign-in for $user:"
@@ -141,14 +143,39 @@ if ! sudo -u "$user" -H sh -c 'test -s "$HOME/.config/termindos/auth.json"'; the
 fi
 
 if [ -n "$update" ]; then
-  if [ "$user" != "$old_user" ]; then
-    sed -i "s/^User=.*/User=$user/" "$UNITS/termindos.service"
-    systemctl daemon-reload
+  if [ "$user" = "$old_user" ] && [[ "$binary" == "$tmp"/* ]] && cmp -s "$binary" "$BIN"; then
+    echo "Termindos $("$BIN" version) is already the newest version."
+    exit 0
   fi
-  systemctl restart termindos.service
-  sleep 1
-  systemctl is-active --quiet termindos.service || { journalctl -u termindos.socket -u termindos.service -n 20 --no-pager >&2; die "the service did not start"; }
-  echo "Termindos is updated and runs as $user. Its address and options are unchanged."
+  install -m 0755 "$binary" "$BIN.new"
+  echo "Restarting Termindos. Its open terminals close now; reload the page in a few seconds."
+  # A unit of its own, because the restart kills this script when it runs in a Termindos terminal.
+  # It has no ${...}, which systemd would expand.
+  status=0
+  # shellcheck disable=SC2016 # for the inner shell
+  systemd-run --quiet --wait --collect --unit=termindos-update /bin/sh -c '
+    bin=$1 unit=$2 user=$3 old_user=$4
+    start() {
+      sed -i "s/^User=.*/User=$1/" "$unit"
+      systemctl daemon-reload
+      systemctl reset-failed termindos.socket termindos.service 2>/dev/null
+      systemctl restart termindos.service
+      sleep 3
+      systemctl is-active --quiet termindos.service || return 1
+      ! systemctl show -p NRestarts termindos.service | grep -q "=[1-9]" # crashed and tried again
+    }
+    cp -p "$bin" "$bin.old" && mv -f "$bin.new" "$bin" || exit 1
+    if start "$user"; then rm -f "$bin.old"; exit 0; fi
+    echo "The new version did not start. Going back to the old one."
+    mv -f "$bin.old" "$bin"
+    start "$old_user" && exit 3
+    exit 4
+  ' sh "$BIN" "$UNITS/termindos.service" "$user" "$old_user" || status=$?
+  case "$status" in
+    0) echo "Termindos is updated to $("$BIN" version) and runs as $user. Its address and options are unchanged." ;;
+    3) die "the new version did not start, so the old one is back. See: journalctl -u termindos -u termindos-update" ;;
+    *) die "the update failed. See: journalctl -u termindos -u termindos-update" ;;
+  esac
   exit 0
 fi
 

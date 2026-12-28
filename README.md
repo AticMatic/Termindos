@@ -43,7 +43,7 @@ Then pick one way to reach it:
 
 The installer asks whose desktop it should be (or give `--user NAME`), then for a password, and shows a QR code for the two-factor secret. Certificates come from Let's Encrypt automatically; using `--domain` accepts its terms of service.
 
-To update, download `install.sh` again and run `sudo bash install.sh`; your address and options are kept. Updating restarts the service, which ends open terminals. Open desktops then show a **Reload** button. To remove it, run `sudo bash install.sh --uninstall`.
+To update, click **Update** when the desktop says a new version is available, or in Settings. Over SSH, run `sudo termindos update`. Your address and options are kept. Updating restarts the service, which ends open terminals and signs you out; open desktops then show a **Reload** button. If the new version doesn't start, the old one comes back. From version 0.5.0 or older, download `install.sh` again and run `sudo bash install.sh` once. To remove it, run `sudo bash install.sh --uninstall`.
 
 A proxy must pass the original `Host`, append the client to `X-Forwarded-For`, and allow WebSockets. Caddy does all three:
 
@@ -71,7 +71,7 @@ desk.example.com {
 - **Change whose desktop it is?** Run `sudo bash install.sh --user NAME`; the address is kept. Each user has their own password and two-factor code.
 - **Git asks for a password?** The Git app can't prompt. Sign in with the GitHub app, add the SSH key from Git's first page to your host, or run that command in a terminal.
 - **A panel doesn't open?** It opens at its usual port in a new tab. If yours differs, correct it in Settings, and check that your firewall allows it.
-- **Something wrong?** `journalctl -u termindos`
+- **Something wrong?** `journalctl -u termindos`, and `journalctl -u termindos-update` for an update that failed.
 
 ## Security
 
