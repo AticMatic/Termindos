@@ -4,20 +4,26 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
 // gitApp drives the server's own git, so the user's config, keys and hooks apply.
-type gitApp struct{ home string }
+type gitApp struct {
+	home   string
+	clones *sync.Map // id -> *cloneJob
+}
 
 func (g gitApp) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/git/repos", g.repos)
@@ -25,6 +31,11 @@ func (g gitApp) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/git/diff", g.diff)
 	mux.HandleFunc("GET /api/git/log", g.log)
 	mux.HandleFunc("POST /api/git", g.run)
+	mux.HandleFunc("POST /api/git/new", g.create)
+	mux.HandleFunc("POST /api/git/clone", g.clone)
+	mux.HandleFunc("GET /api/git/clone", g.cloneState)
+	mux.HandleFunc("GET /api/git/key", g.key)
+	mux.HandleFunc("POST /api/git/key", g.makeKey)
 }
 
 const (
@@ -54,26 +65,39 @@ type gitError struct{ msg string }
 
 func (e gitError) Error() string { return e.msg }
 
-// git runs one command in dir. Nothing can prompt: there is no terminal, so a
-// missing password or passphrase is an error instead of a hang.
 func git(ctx context.Context, dir, stdin string, max int, args ...string) (*capped, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false", "-c", "color.ui=false", "-c", "core.quotePath=false"}, args...)...)
+	return tool(ctx, dir, stdin, max, io.Discard, "git", args...)
+}
+
+// tool runs git, gh or ssh-keygen in dir and copies its messages to progress.
+// Nothing can prompt: there is no terminal, so a missing password or
+// passphrase is an error instead of a hang.
+func tool(ctx context.Context, dir, stdin string, max int, progress io.Writer, name string, args ...string) (*capped, error) {
+	literal := "1"
+	if name == "git" {
+		if args[0] == "stash" { // it cleans up with ":/", which must keep its meaning; no file names are passed to it
+			literal = "0"
+		}
+		args = append([]string{"-c", "core.fsmonitor=false", "-c", "color.ui=false", "-c", "core.quotePath=false"}, args...)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=1", "GIT_EDITOR=true", "GIT_PAGER=cat")
+	cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS="+literal, "GIT_EDITOR=true", "GIT_PAGER=cat",
+		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1")
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) } // ssh and hooks too
 	cmd.WaitDelay = 2 * time.Second
 	out, errOut := &capped{max: max}, &capped{max: 16 << 10}
-	cmd.Stdout, cmd.Stderr = out, errOut
+	cmd.Stdout, cmd.Stderr = out, io.MultiWriter(errOut, progress)
 	err := cmd.Run()
 	switch {
 	case err == nil:
 		return out, nil
 	case errors.Is(err, exec.ErrNotFound):
-		return out, gitError{"Git isn’t installed. Run “sudo apt install git” in a terminal."}
+		return out, gitError{name + " isn’t installed. You can install it from the Store."}
 	case ctx.Err() != nil:
-		return out, gitError{"Git took too long and was stopped."}
+		return out, gitError{name + " took too long and was stopped."}
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
 		return out, err
 	}
@@ -109,19 +133,36 @@ func (g gitApp) open(w http.ResponseWriter, r *http.Request) (context.Context, c
 type gitRepo struct {
 	Path   string `json:"path"`
 	Branch string `json:"branch"`
+	GitHub string `json:"github,omitempty"` // owner/name
 }
 
-// headOf reads the branch from disk: running git in every folder found would
-// be slow and would act on the config of repositories nobody opened.
-func headOf(repo string) string {
+// gitDir is where a repository keeps its data; a worktree or submodule points elsewhere.
+func gitDir(repo string) string {
 	dir := filepath.Join(repo, ".git")
-	if b, err := os.ReadFile(dir); err == nil { // a worktree or submodule points elsewhere
+	if b, err := os.ReadFile(dir); err == nil {
 		dir = strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:"))
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(repo, dir)
 		}
 	}
-	b, _ := os.ReadFile(filepath.Join(dir, "HEAD"))
+	return dir
+}
+
+var githubURL = regexp.MustCompile(`(?m)^\s*url\s*=\s*(?:https://(?:[^@/\s]+@)?|ssh://git@|git@)github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?\s*$`)
+
+// githubOf names the first GitHub remote, read from disk like headOf.
+func githubOf(repo string) string {
+	b, _ := os.ReadFile(filepath.Join(gitDir(repo), "config"))
+	if m := githubURL.FindSubmatch(b); m != nil {
+		return string(m[1])
+	}
+	return ""
+}
+
+// headOf reads the branch from disk: running git in every folder found would
+// be slow and would act on the config of repositories nobody opened.
+func headOf(repo string) string {
+	b, _ := os.ReadFile(filepath.Join(gitDir(repo), "HEAD"))
 	head := strings.TrimSpace(string(b))
 	if name, ok := strings.CutPrefix(head, "ref: refs/heads/"); ok {
 		return name
@@ -138,7 +179,7 @@ func findRepos(roots []string, budget time.Duration) []gitRepo {
 		}
 		seen[dir] = true
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			out = append(out, gitRepo{dir, headOf(dir)})
+			out = append(out, gitRepo{dir, headOf(dir), githubOf(dir)})
 			if depth > 0 { // a home folder kept in git still has projects inside
 				return
 			}
@@ -183,6 +224,23 @@ type gitStatus struct {
 	Branches []string  `json:"branches"`
 	Remote   []string  `json:"remoteBranches"`
 	Remotes  []string  `json:"remotes"`
+	GitHub   string    `json:"github"`
+	Stashes  []stash   `json:"stashes"`
+}
+
+type stash struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+func listStashes(ctx context.Context, root string) ([]stash, error) {
+	list := []stash{}
+	out, err := git(ctx, root, "", gitMaxDiff, "stash", "list", "--format=%H%x00%gs")
+	for line := range strings.Lines(out.String()) {
+		id, label, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\x00")
+		list = append(list, stash{id, label})
+	}
+	return list, err
 }
 
 // parseStatus reads "git status --porcelain=v2 --branch -z".
@@ -262,7 +320,11 @@ func readStatus(ctx context.Context, dir string) (gitStatus, error) {
 		}
 	}
 	remotes, err := git(ctx, root, "", gitMaxDiff, "remote")
-	s.Remotes = strings.Fields(remotes.String())
+	if err != nil {
+		return s, err
+	}
+	s.Remotes, s.GitHub = strings.Fields(remotes.String()), githubOf(root)
+	s.Stashes, err = listStashes(ctx, root)
 	return s, err
 }
 
@@ -364,7 +426,7 @@ func (g gitApp) run(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if strings.HasPrefix(in.Name, "-") || (in.Name == "" && (in.Op == "switch" || in.Op == "branch")) {
+	if strings.HasPrefix(in.Name, "-") || (in.Name == "" && (in.Op == "switch" || strings.HasPrefix(in.Op, "branch"))) {
 		httpError(w, http.StatusBadRequest, "That is not a branch name")
 		return
 	}
@@ -391,6 +453,25 @@ func (g gitApp) run(w http.ResponseWriter, r *http.Request) {
 		args = []string{"switch", in.Name}
 	case "branch":
 		args = []string{"switch", "-c", in.Name}
+	case "branch-delete": // git refuses if commits would be lost
+		args = []string{"branch", "-d", in.Name}
+	case "branch-delete-force":
+		args = []string{"branch", "-D", in.Name}
+	case "stash": // new files too: people expect a clean folder
+		args = []string{"stash", "push", "--include-untracked", "-m", in.Message}
+	case "stash-pop", "stash-drop":
+		// stash@{0} means another entry as soon as someone stashes in a terminal, so find it by its commit.
+		list, err := listStashes(ctx, dir)
+		if err != nil {
+			gitFail(w, err)
+			return
+		}
+		i := slices.IndexFunc(list, func(s stash) bool { return s.ID == in.Name })
+		if i < 0 {
+			gitFail(w, gitError{"Those stashed changes are gone."})
+			return
+		}
+		args = []string{"stash", strings.TrimPrefix(in.Op, "stash-"), "stash@{" + strconv.Itoa(i) + "}"}
 	case "fetch":
 		args = []string{"fetch"}
 	case "pull": // never creates a surprise merge

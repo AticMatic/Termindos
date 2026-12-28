@@ -15,9 +15,11 @@ import (
 	"os"
 	"os/user"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -48,7 +50,9 @@ func (a *app) handler() http.Handler {
 	api.HandleFunc("DELETE /api/term/{id}", a.terms.remove)
 	api.HandleFunc("GET /api/term/{id}/ws", a.terms.attach)
 	files{home: a.user.HomeDir}.routes(api)
-	gitApp{home: a.user.HomeDir}.routes(api)
+	gitApp{home: a.user.HomeDir, clones: &sync.Map{}}.routes(api)
+	api.HandleFunc("GET /api/github", githubRead)
+	api.HandleFunc("POST /api/github", githubRun)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.auth.login)
@@ -85,9 +89,28 @@ func groupNames() []string {
 	return names
 }
 
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+// loginUsers picks the people from /etc/passwd: root and normal users with a shell.
+// The desktop types these names into a terminal, so anything unusual is left out.
+func loginUsers(passwd string) []string {
+	users := []string{}
+	for line := range strings.Lines(passwd) {
+		f := strings.Split(strings.TrimSpace(line), ":")
+		if len(f) != 7 || !plainName.MatchString(f[0]) || strings.HasSuffix(f[6], "/nologin") || strings.HasSuffix(f[6], "/false") {
+			continue
+		}
+		if uid, err := strconv.Atoi(f[2]); err == nil && (uid == 0 || uid >= 1000 && uid < 65000) {
+			users = append(users, f[0])
+		}
+	}
+	return users
+}
+
 func (a *app) me(w http.ResponseWriter, r *http.Request) {
 	host, _ := os.Hostname()
-	writeJSON(w, map[string]string{"user": a.user.Username, "home": a.user.HomeDir, "host": host, "version": version, "admin": adminRights(os.Getuid(), groupNames())})
+	passwd, _ := os.ReadFile("/etc/passwd") // without it the desktop only offers root
+	writeJSON(w, map[string]any{"users": loginUsers(string(passwd)), "user": a.user.Username, "home": a.user.HomeDir, "host": host, "version": version, "admin": adminRights(os.Getuid(), groupNames())})
 }
 
 func (a *app) headers(next http.Handler) http.Handler {

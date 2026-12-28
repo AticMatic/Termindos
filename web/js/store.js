@@ -1,4 +1,4 @@
-import { api, ask, h, iconButton, report } from "./ui.js";
+import { adminHelp, api, ask, h, iconButton, report } from "./ui.js";
 import { focused, launch } from "./wm.js";
 import { findPanels } from "./links.js";
 
@@ -23,9 +23,7 @@ export function openStore(win, args, me) {
     const { user, admin } = await api("GET", "/api/me");
     if (admin) return true;
     const { button } = await ask({ title: `${user} has no admin rights`, danger: true, buttons: [["ok", "Try anyway"]],
-      text: ["Installing and removing software needs sudo. To allow it, log in to the server over SSH as root and run:",
-        h("code", { class: "commands" }, `passwd ${user}\nusermod -aG sudo ${user}\nsystemctl restart termindos`),
-        "The restart closes open terminals."] });
+      text: ["Installing and removing software needs sudo. ", ...adminHelp(user)] });
     return !!button;
   }
   const guarded = (fn) => async () => { try { if (await mayInstall()) await fn(); } catch (err) { report(err); } };

@@ -99,7 +99,10 @@ export async function openTerminal(win, args) {
   term.onData((d) => sendInput(encoder.encode(d)));
   term.onBinary((d) => sendInput(Uint8Array.from(d, (c) => c.charCodeAt(0))));
   term.onResize(sendSize);
-  term.onTitleChange((t) => win.setTitle(t || "Terminal"));
+  term.onTitleChange((t) => {
+    win.setTitle(t || "Terminal");
+    win.el.classList.toggle("as-root", t.startsWith("root@")); // the shell's own title, so it also clears after "exit"
+  });
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
     if (e.code === "KeyC" && (e.shiftKey || term.hasSelection())) {

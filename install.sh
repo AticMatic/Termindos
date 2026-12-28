@@ -53,7 +53,7 @@ if [ -n "$uninstall" ]; then
   exit 0
 fi
 
-# Without a mode option, an existing install keeps its address and only updates.
+# Without a mode option, an existing install keeps its address and only updates, or changes its user.
 old_user="" update=""
 if [ -f "$UNITS/termindos.service" ]; then
   old_user=$(sed -n 's/^User=//p' "$UNITS/termindos.service")
@@ -61,10 +61,6 @@ if [ -f "$UNITS/termindos.service" ]; then
 fi
 if [ -n "$old_user" ] && [ -z "$domain$proxy$port" ]; then
   update=1
-  if [ -n "$user_given" ] && [ "$user" != "$old_user" ]; then
-    die "to change the user, also give --domain, --behind-proxy or --port"
-  fi
-  user=$old_user
 fi
 port=${port:-7820}
 
@@ -102,9 +98,9 @@ elif ! can_sudo "$user"; then
   cat >&2 <<EOF
 Warning: $user cannot use sudo, so this desktop cannot install software or change system files.
 To allow it, run these as root:
-  passwd $user
   usermod -aG $group $user
   systemctl restart termindos
+  passwd $user
 EOF
 fi
 
@@ -145,10 +141,14 @@ if ! sudo -u "$user" -H sh -c 'test -s "$HOME/.config/termindos/auth.json"'; the
 fi
 
 if [ -n "$update" ]; then
+  if [ "$user" != "$old_user" ]; then
+    sed -i "s/^User=.*/User=$user/" "$UNITS/termindos.service"
+    systemctl daemon-reload
+  fi
   systemctl restart termindos.service
   sleep 1
   systemctl is-active --quiet termindos.service || { journalctl -u termindos.socket -u termindos.service -n 20 --no-pager >&2; die "the service did not start"; }
-  echo "Termindos is updated. Its address and options are unchanged."
+  echo "Termindos is updated and runs as $user. Its address and options are unchanged."
   exit 0
 fi
 

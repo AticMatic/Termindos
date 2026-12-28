@@ -27,6 +27,7 @@ PY
   sudo -u "$me" -H sh -c 'git init -q "$HOME/smoke-repo"'
   curl -fsS -b "$jar" "$url/api/git/repos" | grep -q '"branch":'
   curl -fsS -b "$jar" "$url/api/store" >store.json
+  curl -fsS -b "$jar" "$url/api/github?what=me" | grep -q '"installed":true,"login":""' # the real gh, signed out
   curl -fsS -b "$jar" -d '{}' "$url/api/term" | grep -q '"id"'
 
   [ "$(ps -o user= -C termindos)" = "$me" ]
@@ -68,6 +69,9 @@ grep -q "plain (no admin rights)" ask.log
 grep -q "$(id -un) (can use sudo)" ask.log
 grep -q "plain cannot use sudo" ask.log
 [ "$(ps -o user= -C termindos)" = plain ]
+sudo ./install.sh --binary ./termindos --user "$(id -un)" # --user alone moves the desktop and keeps the port
+[ "$(ps -o user= -C termindos)" = "$(id -un)" ]
+curl -fsS http://127.0.0.1:7821/ | grep -q "<title>Termindos"
 sudo ./install.sh --uninstall
 
 echo "smoke test passed"

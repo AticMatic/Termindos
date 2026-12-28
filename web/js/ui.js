@@ -21,6 +21,7 @@ const GLYPHS = {
   home: "M3 7.500 8 3l5 4.500V13H3z", disk: "M3 4h10v8H3zM5 9.500h3", trash: "M3 5h10M6 5V3h4v2M4.500 5l.5 8h6l.5-8", folder: "M2.500 4h4l1.500 1.500h5.500V12.500h-11z",
   branch: "M5 6v4M5 6a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M5 13a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M11 6a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3M11 6c0 3-6 1.500-6 4",
   undo: "M6 3 3 6l3 3M3 6h6.500a3.500 3.500 0 0 1 0 7H6", terminal: "m3.500 4.500 3.500 3.500-3.500 3.500M8.500 12h4", pin: "M6 2.500h4M6.500 2.500v4L4.500 9h7l-2-2.500v-4M8 9v4.500",
+  more: "M3 8a.5.5 0 1 0 1 0 .5.5 0 1 0-1 0M7.500 8a.5.5 0 1 0 1 0 .5.5 0 1 0-1 0M12 8a.5.5 0 1 0 1 0 .5.5 0 1 0-1 0",
   lock: "M4 7.500h8V13H4zM5.500 7.500V5a2.500 2.500 0 0 1 5 0v2.500", gear: "M8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M8 2v2M8 12v2M2 8h2M12 8h2M3.800 3.800l1.400 1.400M10.800 10.800l1.400 1.400M12.200 3.800l-1.400 1.400M5.200 10.800l-1.400 1.400",
 };
 
@@ -113,9 +114,9 @@ export function setPref(key, value) {
 
 // --- toasts, dialogs, menus -----------------------------------------------
 
-export function toast(text, { error = false, sticky = false } = {}) {
+export function toast(text, { error = false, sticky = false, buttons = [] } = {}) {
   const label = h("span", {}, text);
-  const el = h("div", { class: error ? "toast error" : "toast" }, label);
+  const el = h("div", { class: error ? "toast error" : "toast" }, label, ...buttons.map(([name, onclick]) => h("button", { type: "button", onclick }, name)));
   document.getElementById("toasts").append(el);
   const close = () => el.remove();
   if (!sticky) setTimeout(close, error ? 7000 : 3500);
@@ -159,13 +160,18 @@ export function ask({ title, text, input, buttons = [["ok", "OK"]], danger = fal
   });
 }
 
+/** Explains how to give this desktop's user admin rights. passwd is last: pasted lines after it would become the password. */
+export const adminHelp = (user) => ["To give this user admin rights, log in to the server over SSH as root and run:",
+  h("code", { class: "commands" }, `usermod -aG sudo ${user}\nsystemctl restart termindos\npasswd ${user}`),
+  `The last line sets the password sudo asks for; skip it if ${user} already has one. The restart closes open terminals.`];
+
 let openMenu = null;
 
-/** Opens a menu at x,y. Items are { label, run, disabled, danger } or null for a divider. */
+/** Opens a menu at x,y. Items are { label, run, disabled, danger }, { info } for plain text, or null for a divider. */
 export function menu(x, y, items) {
   openMenu?.();
   const before = document.activeElement;
-  const el = h("div", { class: "menu", role: "menu" }, items.map((it) => it === null ? h("hr") :
+  const el = h("div", { class: "menu", role: "menu" }, items.map((it) => it === null ? h("hr") : it.info ? h("div", { class: "menu-info" }, it.info) :
     h("button", { role: "menuitem", type: "button", disabled: it.disabled, class: it.danger ? "danger" : null,
       onclick: () => { close(true); it.run(); } }, it.label)));
   const outside = (e) => { if (!el.contains(e.target)) close(false); };

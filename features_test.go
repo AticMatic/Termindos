@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -202,7 +203,7 @@ func TestFindReposSkipsClutter(t *testing.T) {
 		put(t, filepath.Join(root, p, ".git/HEAD"), "ref: refs/heads/feature/one\n")
 	}
 	got := findRepos([]string{root, root + "/a", "/no/such"}, time.Second)
-	want := []gitRepo{{root + "/a", "feature/one"}, {root + "/b/c/d", "feature/one"}}
+	want := []gitRepo{{root + "/a", "feature/one", ""}, {root + "/b/c/d", "feature/one", ""}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}
@@ -344,5 +345,13 @@ func TestAdminRights(t *testing.T) {
 		if got := adminRights(c.uid, c.groups); got != c.want {
 			t.Errorf("%d %v: got %q, want %q", c.uid, c.groups, got, c.want)
 		}
+	}
+}
+
+func TestLoginUsers(t *testing.T) {
+	got := loginUsers("root:x:0:0::/root:/bin/bash\nwww-data:x:33:33::/:/usr/sbin/nologin\ndesk:x:1000:1000::/home/desk:/bin/bash\n" +
+		"bot:x:1001:1001::/:/usr/sbin/nologin\na;reboot:x:1002:1002::/:/bin/sh\n-x:x:1003:1003::/:/bin/sh\nnobody:x:65534:65534::/:/bin/sh\nbroken\nann:x:1004:1004::/home/ann:/bin/zsh")
+	if !slices.Equal(got, []string{"root", "desk", "ann"}) {
+		t.Errorf("got %q", got)
 	}
 }

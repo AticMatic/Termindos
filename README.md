@@ -14,7 +14,8 @@ Termindos gives an Ubuntu VPS (or any systemd Linux machine) windows, a dock, a 
 - **A real window manager.** Drag, resize, snap, minimize; your layout returns after a reload. Choose a dock or a taskbar, light or dark.
 - **Files.** Browse, upload by dropping, download, rename, copy, move. Deleting goes to the standard Linux Trash.
 - **Editor.** Saves atomically, keeps permissions and line endings, and warns when a file changed underneath you.
-- **Git.** Finds your repositories; review changes, stage, commit, switch branches, pull, push and read history. It runs the server's own `git` with your existing keys.
+- **Git.** Clone or create repositories, or find the ones you have; review changes, stage, commit, stash, switch and delete branches, pull, push and read history. It runs the server's own `git` with your existing keys, and can create an SSH key for you.
+- **GitHub.** Browse and clone your repositories, see pull requests, issues and Actions runs, check out or create a pull request, and publish a local project. It uses GitHub's own `gh`, which keeps your sign-in on your server.
 - **Places and panels.** Drives, web and config folders and your pinned folders in one sidebar. Installed control panels such as Cockpit, Webmin, aaPanel or Portainer get a desktop icon.
 - **Store.** About 30 trusted tools, such as Docker, Node.js, PostgreSQL and Fail2ban, from your distribution's own packages. Each install runs in a terminal where you see the command and enter your `sudo` password.
 - **System Monitor.** CPU, memory, network, disk and processes, live.
@@ -39,7 +40,7 @@ Then pick one way to reach it:
 
 The installer asks whose desktop it should be (or give `--user NAME`), then for a password, and shows a QR code for the two-factor secret. Certificates come from Let's Encrypt automatically; using `--domain` accepts its terms of service.
 
-To update, download `install.sh` again and run `sudo bash install.sh`; your address and options are kept. Updating restarts the service, which ends open terminals. To remove it, run `sudo bash install.sh --uninstall`.
+To update, download `install.sh` again and run `sudo bash install.sh`; your address and options are kept. Updating restarts the service, which ends open terminals. Open desktops then show a **Reload** button. To remove it, run `sudo bash install.sh --uninstall`.
 
 A proxy must pass the original `Host`, append the client to `X-Forwarded-For`, and allow WebSockets. Caddy does all three:
 
@@ -61,8 +62,10 @@ desk.example.com {
 
 - **Change the password or lost your phone?** Run `termindos setup` on the server. Every device is signed out.
 - **Editing root's files?** Use `sudo` in a terminal. Termindos has exactly the permissions of the user it runs as. A root desktop works, but a mistake in Files can then break the server.
-- **No sudo rights?** As root, run `passwd NAME`, `usermod -aG sudo NAME` and `systemctl restart termindos`. Settings shows whether your desktop has them.
-- **Git asks for a password?** The Git app can't prompt. Use an SSH key without a passphrase or a credential helper, or run that command in a terminal.
+- **Need root or another user?** Click your name in the top bar. It shows your admin rights and opens a terminal as root or another user. Files, Git and the Editor keep acting as the desktop's user.
+- **No sudo rights?** As root, run `usermod -aG sudo NAME`, `systemctl restart termindos` and `passwd NAME`.
+- **Change whose desktop it is?** Run `sudo bash install.sh --user NAME`; the address is kept. Each user has their own password and two-factor code.
+- **Git asks for a password?** The Git app can't prompt. Sign in with the GitHub app, add the SSH key from Git's first page to your host, or run that command in a terminal.
 - **A panel doesn't open?** It opens at its usual port in a new tab. If yours differs, correct it in Settings, and check that your firewall allows it.
 - **Something wrong?** `journalctl -u termindos`
 

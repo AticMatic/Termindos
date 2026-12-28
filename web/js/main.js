@@ -1,11 +1,13 @@
-import { api, h, glyph, icon, menu, prefs, report, setPref, ApiError, basename, rawURL } from "./ui.js";
+import { api, h, glyph, icon, menu, prefs, report, setPref, toast, ApiError, basename, rawURL } from "./ui.js";
 import { apps, focused, launch, restore, windows } from "./wm.js";
 import { openTerminal } from "./terminal.js";
 import { openFiles, TRASH } from "./files.js";
 import { openEditor } from "./editor.js";
 import { openGit } from "./git.js";
+import { openGitHub } from "./github.js";
 import { findPanels, links, openLink } from "./links.js";
 import { openStore } from "./store.js";
+import { userMenu } from "./user.js";
 import { openMonitor } from "./monitor.js";
 import { openSettings, WALLPAPERS } from "./settings.js";
 
@@ -26,7 +28,8 @@ function openViewer(win, { path }) {
 Object.assign(apps, {
   files: { name: "Files", icon: "files", w: 860, h: 540, pinned: true, open: (w, a) => openFiles(w, a, me.home) },
   terminal: { name: "Terminal", icon: "terminal", w: 780, h: 480, pinned: true, open: openTerminal },
-  git: { name: "Git", icon: "git", w: 980, h: 620, pinned: true, open: openGit },
+  git: { name: "Git", icon: "git", w: 980, h: 620, pinned: true, open: (w, a) => openGit(w, a, me.home) },
+  github: { name: "GitHub", icon: "github", w: 980, h: 620, pinned: true, open: (w, a) => openGitHub(w, a, me.home) },
   store: { name: "Store", icon: "store", w: 900, h: 600, pinned: true, single: true, open: (w, a) => openStore(w, a, me) },
   editor: { name: "Editor", icon: "editor", w: 820, h: 560, open: openEditor },
   monitor: { name: "System Monitor", icon: "monitor", w: 820, h: 600, pinned: true, single: true, open: openMonitor },
@@ -121,7 +124,7 @@ function toggleLauncher() {
     if (!list.children.length) list.append(h("p", { class: "empty" }, "No matching app"));
   };
   launcher = h("dialog", { class: "launcher", "aria-label": "All apps" }, search, list,
-    h("div", { class: "launch-foot" }, h("span", {}, `${me.user}@${me.host}`), h("button", { type: "button", onclick: () => run(() => signOut(false)) }, glyph("lock"), "Lock")));
+    h("div", { class: "launch-foot" }, h("button", { type: "button", "aria-haspopup": "menu", onclick: (e) => { userMenu(e.currentTarget, () => signOut(false)); launcher.close(); } }, `${me.user}@${me.host}`), h("button", { type: "button", onclick: () => run(() => signOut(false)) }, glyph("lock"), "Lock")));
   search.addEventListener("keydown", (e) => { if (e.key === "Enter") list.querySelector("button")?.click(); });
   launcher.addEventListener("click", (e) => { if (e.target === launcher) launcher.close(); });
   launcher.addEventListener("close", () => { launcher.remove(); launcher = null; });
@@ -163,6 +166,7 @@ function startDesktop() {
       { label: "Settings", run: () => launch("settings") },
     ]);
   });
+  $("host").addEventListener("click", (e) => userMenu(e.currentTarget, () => signOut(false)));
   $("logo").addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     menu(r.left, r.bottom + 4, [
@@ -258,4 +262,19 @@ $("login").addEventListener("submit", async (e) => {
 });
 
 enter();
-navigator.serviceWorker?.register("/sw.js").catch(() => {}); // the app works without it
+
+// --- updates --------------------------------------------------------------
+
+// This page keeps running the old build until it reloads. The first install also changes the controller, and is not an update.
+const sw = navigator.serviceWorker;
+let controlled = Boolean(sw?.controller), updateNote = null;
+sw?.addEventListener("controllerchange", () => {
+  if (controlled) {
+    updateNote?.close();
+    updateNote = toast("Termindos was updated.", { sticky: true, buttons: [["Reload", () => location.reload()], ["Later", () => updateNote.close()]] });
+  }
+  controlled = true;
+});
+sw?.register("/sw.js").then((reg) => {
+  addEventListener("focus", () => reg.update().catch(() => {})); // an open page never looks for updates by itself
+}, () => {}); // the app works without it

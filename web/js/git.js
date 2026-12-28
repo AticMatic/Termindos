@@ -1,6 +1,7 @@
 import { api, ask, h, icon, iconButton, glyph, join, menu, report, toast, when } from "./ui.js";
 import { launch, save } from "./wm.js";
 import { openPath } from "./files.js";
+import { cloneFolder, cloneRepo, field, fullPath } from "./clone.js";
 
 const MAX_LINES = 4000;
 const STATUS = { A: "Added", M: "Modified", D: "Deleted", R: "Renamed", C: "Copied", T: "Type changed", "?": "New", U: "Conflict" };
@@ -20,7 +21,7 @@ function drawDiff(text, cut) {
   return box;
 }
 
-export function openGit(win, args) {
+export function openGit(win, args, home) {
   win.body.classList.add("git-body");
   let repo = null, view = "changes", picked = null, busy = false, seq = 0, detailSeq = 0;
 
@@ -29,7 +30,7 @@ export function openGit(win, args) {
   const sync = (op, label) => h("button", { type: "button", onclick: () => act(op) }, label);
   const fetchBtn = sync("fetch", "Fetch"), pullBtn = sync("pull", "Pull"), pushBtn = sync("push", "Push");
   const bar = h("div", { class: "toolbar" }, repoBtn, branchBtn, h("span", { class: "grow" }), fetchBtn, pullBtn, pushBtn,
-    iconButton("terminal", "Open terminal here", () => launch("terminal", { cwd: repo.root })), iconButton("refresh", "Refresh", () => refresh()));
+    iconButton("terminal", "Open terminal here", () => launch("terminal", { cwd: repo.root })), iconButton("refresh", "Refresh", () => refresh()), iconButton("more", "More", (e) => moreMenu(e.currentTarget)));
   const tab = (id, label) => h("button", { type: "button", role: "tab", data: { tab: id }, onclick: () => { view = id; picked = null; hint(); drawTabs(); drawList(); } }, label);
   const tabs = h("div", { class: "tabs", role: "tablist" }, tab("changes", "Changes"), tab("history", "History"));
   const list = h("div", { class: "git-list" });
@@ -50,9 +51,60 @@ export function openGit(win, args) {
     win.body.replaceChildren(h("p", { class: "empty" }, "Looking for repositories…"));
     const repos = await api("GET", "/api/git/repos");
     if (id !== seq) return;
-    win.body.replaceChildren(h("div", { class: "repo-list" }, h("h2", {}, "Repositories"),
-      repos.map((r) => h("button", { type: "button", onclick: () => openRepo(r.path) }, glyph("branch"), h("span", { class: "path" }, r.path), h("span", { class: "dim" }, r.branch))),
-      !repos.length && h("p", { class: "empty" }, "None found in your home or web folders. Clone one in a terminal with “git clone”, or right-click a folder in Files and choose “Open in Git”.")));
+    win.body.replaceChildren(h("div", { class: "repo-list" }, getForm(), h("h2", {}, "Repositories"),
+      repos.map((r) => h("button", { type: "button", onclick: () => openRepo(r.path) }, glyph("branch"), h("span", { class: "path" }, r.path), r.github && h("span", { class: "dim" }, r.github), h("span", { class: "dim" }, r.branch))),
+      !repos.length && h("p", { class: "empty" }, "None found in your home or web folders. Clone one above, or right-click a folder in Files and choose “Open in Git”.")));
+  }
+
+  /** Clone, create, and the SSH key that private repositories need. */
+  function getForm() {
+    const url = h("input", { type: "text", required: true, placeholder: "https://… or git@…, or owner/name for GitHub", spellcheck: "false", autocapitalize: "off" });
+    const folder = h("input", { type: "text", required: true, value: cloneFolder(home).replace(home, "~"), spellcheck: "false" });
+    const ok = h("button", { class: "primary" }, "Clone"), problem = h("div", {});
+    const target = () => {
+      const path = fullPath(folder.value, home);
+      folder.setCustomValidity(path ? "" : "Start with / or ~/");
+      return folder.reportValidity() ? path : null;
+    };
+    folder.addEventListener("input", () => folder.setCustomValidity(""));
+    const done = (path) => { if (!repo && problem.isConnected) openRepo(path); else launch("git", { path }); };
+    return h("form", { class: "get-repo", onsubmit: async (e) => {
+      e.preventDefault();
+      const dir = target();
+      if (!dir) return;
+      ok.disabled = true;
+      problem.replaceChildren();
+      try { done(await cloneRepo(url.value, dir)); } catch (err) {
+        if (!problem.isConnected) return report(err);
+        problem.replaceChildren(h("pre", { role: "alert" }, err.message), /could not read|permission denied|authentication|host key|not found/i.test(err.message) &&
+          h("p", {}, "Check the address first. If it’s right, the repository may be private: sign in with the GitHub app, or add your SSH key where the repository lives. For a server you use for the first time, run “ssh git@its-address” once in a terminal."));
+      }
+      ok.disabled = false;
+    } }, h("h2", {}, "Get a repository"), field("Address", url), field("Save in", folder), h("div", { class: "buttons" }, ok,
+      h("button", { type: "button", onclick: async () => {
+        const dir = target();
+        if (!dir) return;
+        const { button, value } = await ask({ title: "New repository", text: `Creates an empty repository in ${dir}.`, input: "", buttons: [["ok", "Create"]] });
+        if (!button) return;
+        try { done((await api("POST", "/api/git/new", { folder: dir, name: value.trim() })).path); } catch (err) { report(err); }
+      } }, "New repository…"),
+      h("button", { type: "button", onclick: () => showKey().catch(report) }, "SSH key…")), problem);
+  }
+
+  async function showKey() {
+    let { key: text } = await api("GET", "/api/git/key");
+    if (!text) {
+      const { button } = await ask({ title: "Create an SSH key?", buttons: [["ok", "Create"]],
+        text: "It lets this server reach private repositories without a password. The private half stays in ~/.ssh and has no passphrase, so anyone who can read your files on this server could use it." });
+      if (!button) return;
+      text = (await api("POST", "/api/git/key")).key;
+    }
+    const { button } = await ask({ title: "Your SSH key", buttons: [["github", "Copy and open GitHub"], ["copy", "Copy"]],
+      text: ["This is the public half, which is safe to share. Add it to your account on GitHub, GitLab or another host.", h("code", { class: "commands" }, text)] });
+    if (!button) return;
+    await navigator.clipboard.writeText(text);
+    toast("Copied");
+    if (button === "github") open("https://github.com/settings/ssh/new", "_blank", "noopener,noreferrer");
   }
 
   async function openRepo(path) {
@@ -240,11 +292,72 @@ export function openGit(win, args) {
     const remote = [...new Set(repo.remoteBranches.map((b) => b.slice(b.indexOf("/") + 1)))].filter((b) => !here.has(b));
     const go = (name) => act("switch", { name });
     menu(r.left, r.bottom + 4, [
-      { label: "New branch…", run: newBranch }, null,
+      { label: "New branch…", run: newBranch },
+      { label: "Delete a branch…", disabled: repo.branches.length < 2, run: () => menu(r.left, r.bottom + 4, repo.branches.filter((b) => b !== repo.branch).map((b) => ({ label: b, danger: true, run: () => deleteBranch(b) }))) }, null,
       ...repo.branches.map((b) => ({ label: b === repo.branch ? `✓ ${b}` : b, disabled: b === repo.branch, run: () => go(b) })),
       ...(remote.length ? [null, ...remote.slice(0, 100).map((b) => ({ label: `${b} (remote)`, run: () => go(b) }))] : []),
     ]);
   }
+  async function deleteBranch(name) {
+    const { button } = await ask({ title: `Delete the branch “${name}”?`, text: "Only the copy on this server is deleted.", danger: true, buttons: [["ok", "Delete"]] });
+    if (!button || await act("branch-delete", { name })) return;
+    const again = await ask({ title: `“${name}” may have commits that exist nowhere else`, text: "Git refused to delete it, usually because its commits aren’t merged here. Deleting it anyway can lose that work.", danger: true, buttons: [["ok", "Delete anyway"]] });
+    if (again.button && await act("branch-delete-force", { name })) hint();
+  }
+
+  // --- everything else ---
+
+  function moreMenu(button) {
+    const r = button.getBoundingClientRect(), { root, github, stashes, remotes, upstream, branch } = repo;
+    const files = repo.files.length;
+    menu(r.left, r.bottom + 4, [
+      { label: "Stash changes…", disabled: busy || !files, run: stash },
+      ...stashes.slice(0, 5).map((s) => ({ label: `Restore “${s.label.replace(/^(On|WIP on) [^:]*: /, "")}”`, disabled: busy, run: () => act("stash-pop", { name: s.id }) })),
+      ...(stashes.length ? [{ label: "Delete stashed changes…", disabled: busy, run: () => menu(r.left, r.bottom + 4, stashes.map((s) => ({ label: s.label, danger: true, run: () => dropStash(s) }))) }] : []), null,
+      ...(github ? [
+        { label: "Create pull request…", disabled: !upstream, run: () => launch("github", { repo: github, pull: { head: branch } }) },
+        { label: "Open in the GitHub app", run: () => launch("github", { repo: github }) }, null] : []),
+      ...(remotes.length ? [] : [{ label: "Publish to GitHub…", disabled: busy, run: publish }, null]),
+      { label: "Show in Files", run: () => launch("files", { path: root }) },
+      { label: "Move to Trash…", danger: true, disabled: busy, run: trash },
+    ]);
+  }
+
+  async function stash() {
+    const { button, value } = await ask({ title: "Stash changes", text: "Puts all your uncommitted changes aside, new files too. Restore them later from this menu.", input: `Work on ${repo.branch}`, buttons: [["ok", "Stash"]] });
+    if (button) await act("stash", { message: value.trim() || `Work on ${repo.branch}` });
+  }
+  async function dropStash(s) {
+    const { button } = await ask({ title: "Delete these stashed changes?", text: `“${s.label}” will be lost. This can’t be undone.`, danger: true, buttons: [["ok", "Delete"]] });
+    if (button) await act("stash-drop", { name: s.id });
+  }
+
+  async function publish() {
+    const { root } = repo;
+    const { button, value } = await ask({ title: "Publish to GitHub", input: root.split("/").pop(), buttons: [["public", "Publish for everyone"], ["private", "Publish privately"]],
+      text: "Creates a repository with this name on your GitHub account and pushes the current branch. “For everyone” means anyone on the internet can read it." });
+    if (!button) return;
+    const note = toast("Publishing…", { sticky: true });
+    let failed = null;
+    try { await api("POST", "/api/github", { op: "publish", path: root, name: value.trim(), private: button === "private" }); toast("Published"); } catch (err) { failed = err; }
+    note.close();
+    if (repo?.root !== root) return failed && report(failed);
+    await refresh();
+    if (failed) showError(failed);
+  }
+
+  async function trash() {
+    const { root, files, ahead, stashes, remotes } = repo;
+    const lost = [files.length && `${files.length} uncommitted ${files.length === 1 ? "file" : "files"}`, ahead && `${ahead} unpushed ${ahead === 1 ? "commit" : "commits"}`, stashes.length && "stashed changes", !remotes.length && "no copy anywhere else"].filter(Boolean);
+    const { button } = await ask({ title: `Move “${root.split("/").pop()}” to the Trash?`, danger: true, buttons: [["ok", "Move to Trash"]],
+      text: `${lost.length ? `It has ${lost.join(", ")}. ` : ""}Anything that runs from this folder, such as a website, will stop working. You can restore it from the Trash.` });
+    if (!button) return;
+    try { await api("POST", "/api/fs/trash", { path: root }); } catch (err) { return report(err); }
+    args.path = repo = null;
+    save();
+    await showRepos();
+  }
+
   async function newBranch() {
     const { button, value } = await ask({ title: "New branch", text: `It starts from ${repo.branch} and keeps your uncommitted changes.`, input: "", buttons: [["ok", "Create"]] });
     if (button && value.trim()) await act("branch", { name: value.trim() });
