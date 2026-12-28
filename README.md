@@ -20,7 +20,7 @@ Termindos draws its own desktop. It does not stream graphical Linux programs suc
 
 ## Install
 
-You need a systemd Linux server (amd64 or arm64), a normal user with sudo rights, and an authenticator app.
+You need a systemd Linux server (amd64 or arm64), a user to log in as (a normal user with sudo rights is safest, root works too), and an authenticator app.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/AticMatic/Termindos/main/install.sh
@@ -57,12 +57,12 @@ desk.example.com {
 | M, W, L | Minimize, close, lock |
 
 - **Change the password or lost your phone?** Run `termindos setup` on the server. Every device is signed out.
-- **Editing root's files?** Use `sudo` in a terminal. Termindos has exactly your user's permissions.
+- **Editing root's files?** Use `sudo` in a terminal. Termindos has exactly the permissions of the user it runs as. The installer picks the user running `sudo`, so installing from a root login gives a root desktop, where a mistake in Files can break the server. `--user NAME` picks a normal user instead.
 - **Something wrong?** `journalctl -u termindos`
 
 ## Security
 
-Signing in gives a shell, so treat this like SSH. Termindos needs a password *and* a one-time code, limits guessing, refuses to run as root, and refuses to serve plain HTTP to a network. For the smallest attack surface, use the SSH tunnel. Details, limits and how to report a problem: [SECURITY.md](SECURITY.md).
+Signing in gives a shell, so treat this like SSH. Termindos needs a password *and* a one-time code, limits guessing, and refuses to serve plain HTTP to a network. For the smallest attack surface, use the SSH tunnel. Details, limits and how to report a problem: [SECURITY.md](SECURITY.md).
 
 ## Develop
 

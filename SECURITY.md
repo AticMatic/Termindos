@@ -6,7 +6,7 @@ Please report privately with **Security → Report a vulnerability** on GitHub, 
 
 ## Model
 
-One Termindos process serves one Unix user. Whoever signs in can do what that user can do in a shell, including `sudo` if the user has it. There is no path jail and no read-only mode, because a shell would bypass both.
+One Termindos process serves one Unix user. Whoever signs in can do what that user can do in a shell, including `sudo` if the user has it. If that user is root, whoever signs in controls the whole server. There is no path jail and no read-only mode, because a shell would bypass both.
 
 | Threat | Defence |
 |---|---|

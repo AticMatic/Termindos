@@ -185,9 +185,6 @@ func serve(args []string) error {
 	proxied := fs.Bool("behind-proxy", false, "an HTTPS reverse proxy on this machine sets X-Forwarded-For")
 	fs.Parse(args)
 
-	if os.Geteuid() == 0 {
-		return errors.New("refusing to run as root; run as the user whose desktop this is, and use sudo in the terminal")
-	}
 	if *domain != "" && *proxied {
 		return errors.New("use either -domain or -behind-proxy, not both")
 	}

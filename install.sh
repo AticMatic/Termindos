@@ -12,7 +12,7 @@ Usage: sudo bash install.sh [options]
 
   --domain NAME     serve HTTPS on port 443 for NAME (its DNS must point here)
   --behind-proxy    you run an HTTPS reverse proxy on this machine
-  --user NAME       whose desktop this is (default: the user running sudo)
+  --user NAME       whose desktop this is (default: the user running sudo, or root)
   --port PORT       local port without --domain (default: 7820)
   --binary FILE     install this binary instead of downloading a release
   --uninstall       remove the program and service, keep the user's settings
@@ -36,7 +36,7 @@ while [ $# -gt 0 ]; do
 done
 
 user_given=$user
-user=${user:-${SUDO_USER:-}}
+user=${user:-${SUDO_USER:-root}}
 
 [ "$(id -u)" = 0 ] || die "run this with sudo"
 command -v systemctl >/dev/null || die "systemd is required"
@@ -65,10 +65,24 @@ port=${port:-7820}
 [[ -z "$domain" || "$domain" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "that is not a domain name: $domain"
 [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "that is not a port: $port"
 [ -z "$domain" ] || [ -z "$proxy" ] || die "use either --domain or --behind-proxy"
-[ -n "$user" ] || die "add --user NAME"
 [[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || die "unsupported user name: $user"
 uid=$(id -u "$user") || die "no such user: $user"
-[ "$uid" != 0 ] || die "root can't be the desktop user; create a normal user with sudo rights"
+if [ "$uid" = 0 ]; then
+  echo "Warning: this desktop runs as root. Whoever signs in controls the whole server, and a mistake in Files can break it." >&2
+  echo "A normal user is safer: --user NAME" >&2
+fi
+
+# Check before changing anything: a clash would also fight the other program for the port at boot.
+if [ -z "$update" ]; then
+  want=$port
+  if [ -n "$domain" ]; then want=443; fi
+  busy=$(ss -Hltnp "sport = :$want" | grep -vE '"(systemd|termindos)"' || true)
+  if [ -n "$busy" ]; then
+    echo "$busy" >&2
+    [ -z "$domain" ] || die "port 443 is already used by the program above. If it is your web server, use --behind-proxy and point it at Termindos (see the README)"
+    die "port $port is already used by the program above; choose another with --port"
+  fi
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -97,7 +111,7 @@ fi
 if [ -n "$update" ]; then
   systemctl restart termindos.service
   sleep 1
-  systemctl is-active --quiet termindos.service || { journalctl -u termindos -n 20 --no-pager >&2; die "the service did not start"; }
+  systemctl is-active --quiet termindos.service || { journalctl -u termindos.socket -u termindos.service -n 20 --no-pager >&2; die "the service did not start"; }
   echo "Termindos is updated. Its address and options are unchanged."
   exit 0
 fi
@@ -144,9 +158,9 @@ EOF
 systemctl daemon-reload
 systemctl enable --quiet termindos.socket termindos.service
 systemctl stop termindos.service termindos.socket # free the old address before binding the new one
-systemctl start termindos.socket termindos.service
+systemctl start termindos.socket termindos.service || true # checked below
 sleep 1
-systemctl is-active --quiet termindos.service || { journalctl -u termindos -n 20 --no-pager >&2; die "the service did not start"; }
+systemctl is-active --quiet termindos.service || { journalctl -u termindos.socket -u termindos.service -n 20 --no-pager >&2; die "the service did not start"; }
 
 echo
 if [ -n "$domain" ]; then
