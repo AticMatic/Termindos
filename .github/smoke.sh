@@ -23,7 +23,7 @@ PY
   curl -fsS -b "$jar" "$url/api/me" | grep -q "\"user\":\"$me\""
   curl -fsS -b "$jar" "$url/api/sys" | grep -q '"procs":\[{'
   curl -fsS -b "$jar" "$url/api/places" | grep -q '"path":"/","name":"/","total":'
-  sudo -u "$me" -H git init -q "$(mktemp -d -p "$(getent passwd "$me" | cut -d: -f6)")"
+  sudo -u "$me" -H sh -c 'git init -q "$HOME/smoke-repo"'
   curl -fsS -b "$jar" "$url/api/git/repos" | grep -q '"branch":'
   curl -fsS -b "$jar" -d '{}' "$url/api/term" | grep -q '"id"'
 
